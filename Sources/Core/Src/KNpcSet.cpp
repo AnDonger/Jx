@@ -1572,6 +1572,8 @@ void KNpcSet::MoveOwnedSummon(int nOwner)
 	Summon.m_SkillParam1 = Summon.m_SkillParam2 = 0;
 	Summon.SendCommand(do_none);
 	Summon.DoStand();
+	// The old action will not finish after transfer, so resume its paused AI here.
+	Summon.m_ProcessAI = 1;
 	Summon.m_NextAITime = SubWorld[Summon.m_SubWorldIndex].m_dwCurrentTime;
 	KRegion& NewRegion = SubWorld[Summon.m_SubWorldIndex].m_Region[Summon.m_RegionIndex];
 	NewRegion.AddNpc(nSummon);
