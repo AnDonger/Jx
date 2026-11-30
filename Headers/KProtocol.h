@@ -306,6 +306,13 @@ struct GAME_REPUTATION_SYNC
 	DWORD Reputation;
 };
 
+// Official 20261130 weight exchange: 0xBB carries the final maximum weight.
+struct GAME_MAXIMUM_WEIGHT_SYNC
+{
+	BYTE ProtocolType;
+	DWORD MaximumWeight;
+};
+
 struct GAME_CURPLAYER_NORMAL_SYNC
 {
 	BYTE ProtocolType;
@@ -1053,6 +1060,8 @@ static_assert(sizeof(GAME_PLAYER_SYNC) == 26, "4A appearance");
 static_assert(sizeof(GAME_PLAYER_NORMAL_SYNC) == 25, "4B appearance");
 static_assert(sizeof(GAME_CURPLAYER_SYNC) == 98, "44 current player");
 static_assert(sizeof(GAME_REPUTATION_SYNC) == 5, "BA reputation");
+static_assert(sizeof(GAME_MAXIMUM_WEIGHT_SYNC) == 5, "BB maximum weight");
+static_assert(offsetof(GAME_MAXIMUM_WEIGHT_SYNC, MaximumWeight) == 1, "BB weight offset");
 static_assert(offsetof(GAME_REPUTATION_SYNC, Reputation) == 1, "BA reputation offset");
 static_assert(sizeof(GAME_CURPLAYER_NORMAL_SYNC) == 12, "46 resources");
 static_assert(sizeof(GAME_NPC_NORMAL_SYNC) == 29, "4D entity update");

@@ -180,6 +180,7 @@ static BOOL IsItemTransactionFunction(const std::string& Function)
 	// 只开放已纳入快照的变更及只读接口；Buff在提交后同步，传送只许延迟提交。
 	static const char* Names[] =
 	{
+		"GetWeightMax", "AddWeightMax", "AskNumber",
 		"Say", "SayTask", "Talk", "MsgBox", "CloseDialog", "PutMessage", "Msg2Player", "WriteLog",
 		"HaveNormalItem", "HaveItem2", "IsExistItem", "DelNormalItem", "AddNormalItem", "AddNormalItem2", "AddNormalItemPile",
 		"AddEventItem", "AddOwnExp", "GetMorphType", "SetItemAppearance", "GetExtPoint", "GetBit", "SetBit",

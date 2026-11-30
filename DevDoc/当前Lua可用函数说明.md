@@ -2610,6 +2610,7 @@ AddBuff(buffId, seconds, firstValue, secondValue, reserved)
 ```
 
 - 必须5个非负整数。seconds通常为1～360000；经典15掉宝状态允许至604800秒。reserved保留，不读取。相同经典状态替换时间，不累计。
+- buff3：乾坤袋声望兑换负重优惠标记，firstValue／secondValue均为0，例如 `AddBuff(3, 86400, 0, 0, 0)`；不增加战斗属性。哪吒按原价格表的优惠列计费，经典E5同步与原BUFF存档一并生效。
 - buff5：firstValue为打怪经验倍率1～5；不倍增 `AddOwnExp` 的直接奖励。
 - buff12：firstValue为熟练度增幅百分比1～1000；100为增加100%。延续原实现，与IB熟练度倍率乘算，组合缺正式服样本。
 - buff13／14：firstValue为每个自然恢复周期额外恢复的内力／生命点数1～32767；死亡时不恢复，上限截断。
@@ -7206,3 +7207,40 @@ end
 ```
 
 只读玩家回调白名单新增现有注册函数`GetPlayerType()`，返回0甲士／1道士／2异人，无角色时nil；签名与NPC作用域实现不变，不开放其他写接口。通用技能层只处理实际已学且原表`IsAura=1`的技能，逐轮通过既有0x90刷新原子技能，不改右键选择、施法动作、攻击冷却或移动命令。每种光环独立按实际激活180帧修炼，右键重复选择同技能不会双计；退出、死亡、未生效的等待时间不补算。关闭、收宠或亲密度不足后停止刷新，已经附加的状态依原持续时间到期；手动右键光环继续按原规则运行。范围、受益资格、同种最高等级覆盖及倍率继续沿用技能表／原Lua和现有通用技能实现。
+
+
+### `GetWeightMax` / `AddWeightMax`
+
+状态：2026-11-30实现并核对。作用域：游戏／NPC／道具脚本。
+
+```lua
+local baseWeight = GetWeightMax()
+assert(DecCredit(cost) == 1)
+assert(AddWeightMax(points) == 1)
+```
+
+- `GetWeightMax()` 返回角色永久基础负重上限，不包含装备属性186的额外负重；无有效角色返回0。
+- `AddWeightMax(points)` 只接受一个0～2147483647的整数，结果不得溢出。必须在既有NPC／道具自动事务中调用；成功返回1，非法参数或事务缺失会报错中止。
+- 永久负重已加入原事务快照；同次脚本扣声望后发生任何失败，两项一起恢复。成功时仅发送BA声望及BB负重增量并标记正常存档，不用0x44重新初始化角色／物品。
+- BB及登录负重为永久基础值＋装备额外负重，求和防溢出；计费和持久保存仅使用基础值。沿用原SPG1 v10存档字段。
+- 接口不内置NPC专用价格或等级上限，由实际NPC Lua决定；哪吒已按用户确认取消旧等级上限。
+- 实现：`ScriptFuns.cpp`、`KPlayer.cpp`；游戏函数表注册及道具事务白名单均已覆盖。
+
+### `AskNumber`
+
+状态：2026-11-30实现并核对。作用域：游戏／NPC／道具脚本。
+
+```lua
+assert(AskNumber("请输入兑换点数：", "ExchangeConfirm", maximum, "no1") == 1)
+function ExchangeConfirm(points)
+    -- 回调内仍需重新读取余额、优惠和业务条件，再事务扣费。
+end
+```
+
+- 签名：`AskNumber(question, callback, maximum [, cancelCallback])`。question为非空GBK文本，不可包含分隔符`|`；连同原生确定／取消标签须小于1024字节。回调为服务端Lua函数名，长度小于既有回调缓冲区。
+- maximum为1～2147483647的整数；确认只接受当前窗口中1～maximum的整数。成功打开返回1，参数非法报错中止事务。
+- 使用原生0x79 UIAction=11，OptionNum=2、Selector=0、Feedback=1、Value=0。B8/45八元MessagePack请求中inputKind=2、inputValue为数量；其余保留字段仍严格校验。
+- 确认调用`callback(points)`；取消调用可选`cancelCallback(1)`，没有取消回调则只关闭会话。取消不执行确认回调、不扣费。
+- 复用既有token、NPC身份／距离、地图及道具会话校验；死亡、未加载、切服／退出期间拒绝数字提交。重复旧token及普通菜单伪造数字输入均拒绝。
+- maximum是打开时的服务端限制；业务条件变化时，回调必须重新核对可承担数量。哪吒已同时重算声望、当前负重与乾坤袋优惠。
+- 实现：`ScriptFuns.cpp`、`KPlayer.cpp`、`KProtocolProcess.cpp`；游戏注册及道具事务白名单均覆盖。

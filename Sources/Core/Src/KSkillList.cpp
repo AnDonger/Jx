@@ -1248,6 +1248,7 @@ BOOL KSkillList::IsValidPlayerSkillBuffData(DWORD dwBuffId, int nSkillId, int nV
 		return FALSE;
 	switch (dwBuffId)
 	{
+	case 3: return nValue == 0;
 	case 5: return nValue >= 1 && nValue <= 5;
 	case 12: return nValue >= 1 && nValue <= 1000;
 	case 13:
@@ -1479,7 +1480,7 @@ void KSkillList::SyncPlayerSkillBuffs(BOOL bInitial)
 	// 全量E5不能覆盖已有项；增量先撤销再添加，避免反复叠加客户端技能等级。
 	if (!bInitial)
 	{
-		int Kinds[] = {5, 7, 8, 12, 13, 14, 15, 23};
+		int Kinds[] = {3, 5, 7, 8, 12, 13, 14, 15, 23};
 		for (int i = 0; i < sizeof(Kinds) / sizeof(Kinds[0]); i++)
 		{
 			GAME_SKILL_BUFF_CHANGE Sync;

@@ -232,6 +232,7 @@ struct KNpcScriptTargetBuff
 struct KNpcScriptExchange
 {
 	KPlayerTask Task;
+	int MaximumWeight;
 	PLAYER_PET_DATA Pet;
 	PLAYER_INVENTORY_EXPANSION Expansion;
 	PLAYER_SKILL_BUFF Buffs[16];
@@ -322,6 +323,7 @@ KNpcScriptTransaction::KNpcScriptTransaction(int nPlayer)
 	pState->RestoreLife = 0;
 	pState->RestoreMana = 0;
 	pState->Task = Player[m_nPlayer].m_cTask;
+	pState->MaximumWeight = Player[m_nPlayer].m_nWeightMax;
 	pState->Pet = Player[m_nPlayer].m_Pet;
 	pState->Expansion = Player[m_nPlayer].m_InventoryExpansion;
 	memcpy(pState->Buffs, Npc[Player[m_nPlayer].m_nIndex].m_SkillList.m_SkillBuffs, sizeof(pState->Buffs));
@@ -457,6 +459,7 @@ KNpcScriptTransaction::~KNpcScriptTransaction()
 			Skills.SyncPlayerSkillBuffs();
 		}
 		Role.m_InventoryExpansion = pState->Expansion;
+		Role.m_nWeightMax = pState->MaximumWeight;
 		KItemList& List = Role.m_ItemList;
 		std::vector<int> Indices;
 		for (PlayerItem *pItem = List.GetFirstItem(); pItem; pItem = List.GetNextItem())
@@ -614,6 +617,11 @@ KNpcScriptTransaction::~KNpcScriptTransaction()
 			Role.m_ulLastSaveTime = 0;
 		if (pState->Task.GetSaveVal(TASKVALUE_REPUTE) != Role.m_cTask.GetSaveVal(TASKVALUE_REPUTE))
 			Role.SyncReputation();
+		if (pState->MaximumWeight != Role.m_nWeightMax)
+		{
+			Role.SyncMaximumWeight();
+			Role.m_ulLastSaveTime = 0;
+		}
 		for (size_t i = 0; i < pState->Notices.size(); i++)
 		{
 			KNpcScriptNotice& Notice = pState->Notices[i];
@@ -1618,6 +1626,68 @@ int LuaSayTask(Lua_State *L)
 }
 
 // MsgBox 使用客户端原生确认框；与普通 Say 的选项文字布局不同。
+// 原基础负重单独持久化；装备附加186不参与永久兑换计价。
+int LuaGetWeightMax(Lua_State* L)
+{
+	int nPlayer = GetScriptPlayer(L);
+	Lua_PushNumber(L, nPlayer > 0 ? Player[nPlayer].m_nWeightMax : 0);
+	return 1;
+}
+
+int LuaAddWeightMax(Lua_State* L)
+{
+	int nPlayer = GetScriptPlayer(L);
+	int nAmount = 0;
+	if (nPlayer <= 0 || Lua_GetTopIndex(L) != 1 ||
+		!ReadScriptInteger(L, 1, 0, 0x7fffffff, &nAmount) ||
+		!g_NpcScriptExchange[nPlayer] || Player[nPlayer].m_nWeightMax < 0 ||
+		nAmount > 0x7fffffff - Player[nPlayer].m_nWeightMax)
+		return RejectScriptTask(L, nPlayer);
+	Player[nPlayer].m_nWeightMax += nAmount;
+	Lua_PushNumber(L, 1);
+	return 1;
+}
+
+// AskNumber(question, callback, maximum [, cancelCallback])
+int LuaAskNumber(Lua_State* L)
+{
+	int nPlayer = GetScriptPlayer(L);
+	int nTop = Lua_GetTopIndex(L);
+	int nMaximum = 0;
+	if (nPlayer <= 0 || (nTop != 3 && nTop != 4) ||
+		!ReadScriptInteger(L, 3, 1, 0x7fffffff, &nMaximum))
+		return RejectScriptTask(L, nPlayer);
+	const char* pQuestion = Lua_ValueToString(L, 1);
+	const char* pCallback = Lua_ValueToString(L, 2);
+	const char* pCancel = nTop == 4 ? Lua_ValueToString(L, 4) : "";
+	const char* pButtons = "|确定|取消";
+	KPlayer& Role = Player[nPlayer];
+	if (!pQuestion || !pQuestion[0] || strchr(pQuestion, '|') ||
+		strlen(pQuestion) != Lua_GetStrLen(L, 1) || !pCallback || !pCallback[0] ||
+		strlen(pCallback) >= sizeof(Role.m_szTaskAnswerFun[0]) || !pCancel ||
+		strlen(pCancel) >= sizeof(Role.m_szTaskAnswerFun[0]) ||
+		strlen(pQuestion) + strlen(pButtons) >= MAX_SCIRPTACTION_BUFFERNUM)
+		return RejectScriptTask(L, nPlayer);
+	PLAYER_SCRIPTACTION_SYNC Info;
+	ZeroMemory(&Info, sizeof(Info));
+	Info.m_bUIId = UI_NUMBERINPUT;
+	Info.m_bOptionNum = 2;
+	Info.m_bParam1 = 0;
+	Info.m_bParam2 = 1;
+	Info.m_nOperateType = SCRIPTACTION_UISHOW;
+	strcpy(Info.m_pContent, pQuestion);
+	strcat(Info.m_pContent, pButtons);
+	Info.m_nBufferLen = strlen(Info.m_pContent);
+	strcpy(Role.m_szTaskAnswerFun[0], pCallback);
+	strcpy(Role.m_szTaskAnswerFun[1], pCancel);
+	Role.m_nScriptNumberMaximum = nMaximum;
+	Role.m_nAvailableAnswerNum = 2;
+	Role.m_bWaitingPlayerFeedBack = true;
+	Role.DoScriptAction(&Info);
+	Lua_PushNumber(L, 1);
+	return 1;
+}
+
 int LuaMsgBox(Lua_State *L)
 {
 	int nParamNum = Lua_GetTopIndex(L);
@@ -1973,7 +2043,9 @@ int LuaAddBuff(Lua_State* L)
 	BOOL bAdded = FALSE;
 	int nPlayer = pSkills ? Npc[pSkills->m_nNpcIndex].GetPlayerIdx() : 0;
 	BOOL bSync = !nPlayer || !g_NpcScriptExchange[nPlayer];
-	if (nBuff == 5 || nBuff == 7 || nBuff == 12 || nBuff == 13 || nBuff == 14 || nBuff == 15 || nBuff == 23)
+	if (nBuff == 3 && nFirst == 0 && nSecond == 0)
+		bAdded = pSkills->AddPlayerSkillBuff(3, nTime, 0, 0, FALSE, bSync);
+	else if (nBuff == 5 || nBuff == 7 || nBuff == 12 || nBuff == 13 || nBuff == 14 || nBuff == 15 || nBuff == 23)
 		bAdded = pSkills->AddPlayerSkillBuff(nBuff, nTime, 0, nFirst, FALSE, bSync);
 	else if (nBuff == 8)
 		bAdded = pSkills->AddPlayerSkillBuff(nBuff, nTime, nFirst, nSecond, FALSE, bSync);
@@ -8106,6 +8178,9 @@ TLua_Funcs GameScriptFuns[] =
 	{"AddNormalItem2", LuaAddNormalItem},
 	{"AddNormalItemPile", LuaAddNormalItem},
 	{"GetCredit", LuaGetRepute},
+	{"GetWeightMax", LuaGetWeightMax},
+	{"AddWeightMax", LuaAddWeightMax},
+	{"AskNumber", LuaAskNumber},
 	{"DecCredit", LuaDecCredit},
 	{"GetCopperCashCount", LuaGetCopperCashCount},
 	{"WasteCopperCash", LuaWasteCopperCash},

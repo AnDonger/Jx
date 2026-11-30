@@ -45,6 +45,7 @@ enum	UIInfo //脚本通知显示的界面类型
 	UI_CLOSEDIALOG,
 	UI_COMPOUND,
 	UI_ROULETTE,
+	UI_NUMBERINPUT,
 };
 
 // 重生点位置信息
@@ -285,6 +286,8 @@ public:
 	DWORD			m_dwScriptDialogScriptID;
 	DWORD			m_dwScriptDialogNpcID;
 	int				m_nScriptDialogWorld;
+	BOOL			m_bScriptNumberInput;
+	int				m_nScriptNumberMaximum;
 	DWORD			m_dwRouletteToken;
 	DWORD			m_dwRouletteScriptID;
 	int				m_nRouletteWorld;
@@ -477,6 +480,7 @@ public:
 	void			ProcessUser();
 	BOOL			SendCurPlayerSyncData(); // Login initialization only: resets client inventory.
 	BOOL			SyncReputation();
+	BOOL			SyncMaximumWeight();
 	BOOL			SendSyncData(int &nStep, unsigned int &nParam);	// 发送同步数据
 	BOOL			SendSyncData_Skill();					// 发送同步数据 - 技能
 	void SyncEquipmentAttributes();
@@ -638,7 +642,7 @@ private:
 public:
 	void			SetNpcDamageAttrib();
 	void			DoScriptAction(PLAYER_SCRIPTACTION_SYNC * pUIInfo); //通知该客户端显示某个UI界面
-	void			ProcessPlayerSelectFromUI(BYTE* pProtocol);			// 处理当玩家从选择菜单选择某项时的操作
+	void			ProcessPlayerSelectFromUI(BYTE* pProtocol, int nInputKind = 0, int nInputValue = 0);			// 处理当玩家从选择菜单选择某项时的操作
 	void ProcessScriptUICompletion(const GAME_SCRIPT_UI_COMMAND* pCommand);
 #ifndef _SERVER
 	void			DialogNpc(int nIndex);

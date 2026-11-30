@@ -3564,15 +3564,15 @@ static BOOL ReadScriptFeedbackEmptyString(const BYTE *&pData, const BYTE *pEnd)
 	return TRUE;
 }
 
-static BOOL ReadScriptFeedback(const BYTE *pData, const BYTE *pEnd, DWORD &dwToken, int &nSelectIndex)
+static BOOL ReadScriptFeedback(const BYTE *pData, const BYTE *pEnd, DWORD &dwToken, int &nSelectIndex, int &nInputKind, int &nInputValue)
 {
 	if (pData >= pEnd || *pData++ != 0x98)
 		return FALSE;
 	__int64 nToken, nIndex, unknown_1, unknown_2, unknown_3, unknown_4;
 	if (!ReadScriptFeedbackInteger(pData, pEnd, nToken) || nToken < 0 || nToken > 0xFFFFFFFFLL ||
 		!ReadScriptFeedbackInteger(pData, pEnd, nIndex) || nIndex < -1 || (nIndex >= MAX_ANSWERNUM && nIndex != 255) ||
-		!ReadScriptFeedbackInteger(pData, pEnd, unknown_1) || unknown_1 != 0 ||
-		!ReadScriptFeedbackInteger(pData, pEnd, unknown_2) || unknown_2 != 0 ||
+		!ReadScriptFeedbackInteger(pData, pEnd, unknown_1) || (unknown_1 != 0 && unknown_1 != 2) ||
+		!ReadScriptFeedbackInteger(pData, pEnd, unknown_2) || unknown_2 < 0 || unknown_2 > 0x7fffffff ||
 		!ReadScriptFeedbackInteger(pData, pEnd, unknown_3) || unknown_3 != 0 ||
 		!ReadScriptFeedbackEmptyString(pData, pEnd) ||
 		!ReadScriptFeedbackInteger(pData, pEnd, unknown_4) || unknown_4 != 0 ||
@@ -3580,6 +3580,8 @@ static BOOL ReadScriptFeedback(const BYTE *pData, const BYTE *pEnd, DWORD &dwTok
 		return FALSE;
 	dwToken = (DWORD)nToken;
 	nSelectIndex = nIndex == 255 ? -1 : (int)nIndex;
+	nInputKind = (int)unknown_1;
+	nInputValue = (int)unknown_2;
 	return TRUE;
 }
 
@@ -3674,7 +3676,8 @@ void KProtocolProcess::CurrentExtensionCommand(int nIndex, BYTE* pProtocol)
 	{
 		DWORD dwToken = 0;
 		int nSelectIndex = -1;
-		if (wLength > 1024 || !ReadScriptFeedback(pProtocol + 4, pProtocol + wLength + 1, dwToken, nSelectIndex))
+		int nInputKind = 0, nInputValue = 0;
+		if (wLength > 1024 || !ReadScriptFeedback(pProtocol + 4, pProtocol + wLength + 1, dwToken, nSelectIndex, nInputKind, nInputValue))
 		{
 			g_DebugLog("[ScriptUI] Invalid B8/45 feedback: player=%d length=%u", nIndex, wLength);
 			return;
@@ -3688,7 +3691,7 @@ void KProtocolProcess::CurrentExtensionCommand(int nIndex, BYTE* pProtocol)
 		PLAYER_SELECTUI_COMMAND Command;
 		ZeroMemory(&Command, sizeof(Command));
 		Command.nSelectIndex = nSelectIndex;
-		aPlayer.ProcessPlayerSelectFromUI((BYTE*)&Command);
+		aPlayer.ProcessPlayerSelectFromUI((BYTE*)&Command, nInputKind, nInputValue);
 		return;
 	}
 	if (pProtocol[3] != 0x1E)

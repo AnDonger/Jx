@@ -172,6 +172,8 @@ void	KPlayer::Release()
 	m_bWaitingPlayerFeedBack = false;
 	m_dwScriptDialogItemID = 0;
 	m_dwScriptDialogToken = 0;
+	m_bScriptNumberInput = FALSE;
+	m_nScriptNumberMaximum = 0;
 	m_dwRouletteToken = 0;
 	m_dwRouletteScriptID = 0;
 	m_nRouletteWorld = -1;
@@ -879,6 +881,17 @@ BOOL KPlayer::SyncReputation()
 	return SUCCEEDED(g_pServer->PackDataToClient(m_nNetConnectIdx, (BYTE*)&Sync, sizeof(Sync)));
 }
 
+BOOL KPlayer::SyncMaximumWeight()
+{
+	if (m_nIndex <= 0 || m_nIndex >= MAX_NPC || !g_pServer)
+		return FALSE;
+	GAME_MAXIMUM_WEIGHT_SYNC Sync;
+	Sync.ProtocolType = 0xBB;
+	Sync.MaximumWeight = (DWORD)max((__int64)0, min((__int64)0x7fffffff,
+		(__int64)m_nWeightMax + Npc[m_nIndex].m_CurrentAdditionalAttrib[186]));
+	return SUCCEEDED(g_pServer->PackDataToClient(m_nNetConnectIdx, (BYTE*)&Sync, sizeof(Sync)));
+}
+
 BOOL KPlayer::SendCurPlayerSyncData()
 {
 	if (m_nIndex <= 0 || m_nIndex >= MAX_NPC || !g_pServer)
@@ -903,7 +916,8 @@ BOOL KPlayer::SendCurPlayerSyncData()
 	sSync.WorldRank = (WORD)m_nWorldStat;
 	sSync.Money = m_ItemList.GetMoney(room_equipment);
 	sSync.Reputation = m_cTask.GetSaveVal(TASKVALUE_REPUTE);
-	sSync.WeightMax = max(0, m_nWeightMax + Npc[m_nIndex].m_CurrentAdditionalAttrib[186]);
+	sSync.WeightMax = (DWORD)max((__int64)0, min((__int64)0x7fffffff,
+		(__int64)m_nWeightMax + Npc[m_nIndex].m_CurrentAdditionalAttrib[186]));
 	sSync.ServerTime = (DWORD)time(NULL);
 	return SUCCEEDED(g_pServer->PackDataToClient(m_nNetConnectIdx, (BYTE*)&sSync, sizeof(sSync)));
 }
@@ -5006,18 +5020,22 @@ void	KPlayer::DoScriptAction(PLAYER_SCRIPTACTION_SYNC * pUIInfo) //要求显示某个U
 		case UI_CLOSEDIALOG: Info.UIAction = 15; break;
 		case UI_COMPOUND: Info.UIAction = 8; break;
 		case UI_ROULETTE: Info.UIAction = 13; break;
+		case UI_NUMBERINPUT: Info.UIAction = 11; break;
 		default:
 			g_DebugLog("[ScriptUI] Unsupported UI %u for player=%d", pUIInfo->m_bUIId, m_nPlayerIndex);
 			return;
 		}
 		if (pUIInfo->m_bUIId == UI_SELECTDIALOG || pUIInfo->m_bUIId == UI_TALKDIALOG ||
-			pUIInfo->m_bUIId == UI_ROULETTE)
+			pUIInfo->m_bUIId == UI_ROULETTE || pUIInfo->m_bUIId == UI_NUMBERINPUT)
 		{
 			// 客户端原样回传 token，用于匹配当前菜单，拒绝旧菜单的重复反馈。
 			static DWORD dwNextDialogToken = 0;
 			if (++dwNextDialogToken == 0)
 				++dwNextDialogToken;
 			m_dwScriptDialogToken = dwNextDialogToken;
+			m_bScriptNumberInput = pUIInfo->m_bUIId == UI_NUMBERINPUT;
+			if (!m_bScriptNumberInput)
+				m_nScriptNumberMaximum = 0;
 			m_dwScriptDialogScriptID = Npc[m_nIndex].m_ActionScriptID;
 			m_dwScriptDialogItemID = m_dwScriptDialogScriptID == m_dwUseItemScriptID ? m_dwUseItemID : 0;
 			m_nScriptDialogWorld = Npc[m_nIndex].m_SubWorldIndex;
@@ -5067,12 +5085,29 @@ void KPlayer::ProcessScriptUICompletion(const GAME_SCRIPT_UI_COMMAND* pCommand)
 }
 
 //服务器端获知玩家选择了某项后，处理~~
-void	KPlayer::ProcessPlayerSelectFromUI(BYTE* pProtocol)			// 处理当玩家从选择菜单选择某项时的操作	
+void	KPlayer::ProcessPlayerSelectFromUI(BYTE* pProtocol, int nInputKind, int nInputValue)			// 处理当玩家从选择菜单选择某项时的操作	
 {
 	if (!pProtocol || !m_bWaitingPlayerFeedBack)
 		return;
 	PLAYER_SELECTUI_COMMAND *pSelUI = (PLAYER_SELECTUI_COMMAND*)pProtocol;
 	int nSelectIndex = pSelUI->nSelectIndex;
+	BOOL bNumberInput = m_bScriptNumberInput;
+	if (bNumberInput)
+	{
+		if (m_nIndex <= 0 || m_nIndex >= MAX_NPC || !m_bFinishLoading ||
+			m_bExchangeServer || m_bIsQuiting || Npc[m_nIndex].m_bExchangeServer ||
+			Npc[m_nIndex].m_CurrentLife <= 0 || Npc[m_nIndex].m_Doing == do_death)
+			return;
+		// 数字来自当前输入窗；普通菜单和旧式反馈不能伪造数量。
+		if ((nSelectIndex != 0 && nSelectIndex != 1) ||
+			(nSelectIndex == 0 && (nInputKind != 2 || nInputValue < 1 || nInputValue > m_nScriptNumberMaximum)) ||
+			(nSelectIndex == 1 && nInputKind != 0 && nInputKind != 2))
+			return;
+	}
+	else if (nInputKind != 0 || nInputValue != 0)
+		return;
+	m_bScriptNumberInput = FALSE;
+	m_nScriptNumberMaximum = 0;
 	int nAnswerNum = m_nAvailableAnswerNum;
 	DWORD dwDialogItemID = m_dwScriptDialogItemID;
 	DWORD dwScriptID = m_dwScriptDialogScriptID;
@@ -5110,7 +5145,7 @@ void	KPlayer::ProcessPlayerSelectFromUI(BYTE* pProtocol)			// 处理当玩家从选择菜
 			m_nPlayerIndex, m_dwScriptDialogToken, nSelectIndex, dwScriptID, szFunction);
 		int nPreviousNpc = m_nPeapleIdx;
 		m_nPeapleIdx = nDialogNpc;
-		ExecuteScript(dwScriptID, szFunction, nSelectIndex);
+		ExecuteScript(dwScriptID, szFunction, bNumberInput && nSelectIndex == 0 ? nInputValue : nSelectIndex);
 		m_nPeapleIdx = nPreviousNpc;
 		if (!dwDialogNpcID && !m_bWaitingPlayerFeedBack)
 			ClearUseItemContext();
