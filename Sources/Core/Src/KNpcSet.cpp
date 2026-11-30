@@ -1532,6 +1532,36 @@ void KNpcSet::NotifySummonAttacked(int nVictim, int nAttacker)
 	Summon.m_NextAITime = SubWorld[Summon.m_SubWorldIndex].m_dwCurrentTime;
 }
 
+void KNpcSet::CheckSummonDistance(int nOwner)
+{
+	if (nOwner <= 0 || nOwner >= MAX_NPC)
+		return;
+	KNpc& Owner = Npc[nOwner];
+	int nSummon = Owner.GetSummon();
+	if (!nSummon || Owner.m_CurrentLife <= 0 || Owner.m_bExchangeServer ||
+		Owner.m_Doing == do_death || Owner.m_Doing == do_revive ||
+		Owner.m_SubWorldIndex < 0 || Owner.m_RegionIndex < 0)
+		return;
+	KNpc& Summon = Npc[nSummon];
+	// Check from the owner: a distant summon can be in an inactive region.
+	if (Summon.m_SubWorldIndex != Owner.m_SubWorldIndex || Summon.m_RegionIndex < 0 ||
+		Summon.m_AiParam[2] <= 0 || GetDistance(nOwner, nSummon) <= Summon.m_AiParam[2])
+		return;
+	MoveOwnedSummon(nOwner);
+	if (Owner.GetSummon() != nSummon)
+		return;
+	// The capture relocates the summon itself with F3, never the player.
+	GAME_NPC_POSITION_SYNC Position;
+	memset(&Position, 0, sizeof(Position));
+	Position.ProtocolType = 0xF3;
+	Position.ID = Summon.m_dwID;
+	Summon.GetMpsPos((int*)&Position.MapX, (int*)&Position.MapY);
+	Position.OffX = (WORD)Summon.m_OffX;
+	Position.OffY = (WORD)Summon.m_OffY;
+	Position.PositionSyncToken = SubWorld[Summon.m_SubWorldIndex].m_dwCurrentTime;
+	Summon.SendDataToNearRegion(&Position, sizeof(Position));
+}
+
 void KNpcSet::MoveOwnedSummon(int nOwner)
 {
 	if (nOwner <= 0 || nOwner >= MAX_NPC)

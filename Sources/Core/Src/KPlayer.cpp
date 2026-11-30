@@ -271,7 +271,10 @@ void	KPlayer::Active()
 		g_Team[m_cTeam.m_nID].SendPositionInfo(m_nPlayerIndex);
 	}
 	if (m_bFinishLoading && m_nIndex > 0)
+	{
 		Npc[m_nIndex].m_SkillList.ExpirePlayerSkillBuffs();
+		NpcSet.CheckSummonDistance(m_nIndex);
+	}
 	
 	ActivePetPickup();
 	ActivePetRepair();

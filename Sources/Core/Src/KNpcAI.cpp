@@ -2377,11 +2377,11 @@ void KNpcAI::ProcessSummon()
 	}
 	Summon.m_nPeopleIdx = 0;
 	Summon.m_dwSummonTarget = 0;
-	if (nOwnerDistance > 96)
+	if (nOwnerDistance > Summon.m_AiParam[0])
 	{
 		int nX, nY;
 		Npc[nOwner].GetMpsPos(&nX, &nY);
-		Summon.SendCommand(do_walk, nX, nY);
+		Summon.SendCommand(do_run, nX, nY);
 	}
 	else
 		Summon.SendCommand(do_stand);

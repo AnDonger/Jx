@@ -197,6 +197,7 @@ public:
 	void RemoveSummon(int nIndex);
 	void RemoveOwnedSummon(int nOwner);
 	void MoveOwnedSummon(int nOwner);
+	void CheckSummonDistance(int nOwner);
 	BOOL IsValidSummonTarget(int nSummon, int nTarget, DWORD dwTarget);
 	int SelectSummonTarget(int nSummon);
 	void NotifySummonOwnerAttack(int nOwner, int nTarget, BOOL bTargeted);
