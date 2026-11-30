@@ -25,6 +25,10 @@ KSkillList::KSkillList()
 	memset(m_SkillBuffs, 0, sizeof(m_SkillBuffs));
 	m_nExpAuraId = 0;
 	m_nAuraExpFrames = 0;
+	m_bAutoAuraSkills = FALSE;
+	m_nAutoAuraCursor = 0;
+	memset(m_nAuraSkillExpId, 0, sizeof(m_nAuraSkillExpId));
+	memset(m_nAuraSkillExpFrames, 0, sizeof(m_nAuraSkillExpFrames));
 }
 
 KSkillList::~KSkillList()
@@ -1048,36 +1052,94 @@ void KSkillList::AddHitSkillExp(int nSkillID)
 	}
 }
 
+BOOL KSkillList::IsAuraSkillActive(int nSkillID)
+{
+	if (m_nNpcIndex <= 0 || m_nNpcIndex >= MAX_NPC || nSkillID <= 0 || nSkillID >= MAX_SKILL)
+		return FALSE;
+	KNpc& Owner = Npc[m_nNpcIndex];
+	if (nSkillID != Owner.m_ActiveAuraID && (!Owner.IsPlayer() || !m_bAutoAuraSkills))
+		return FALSE;
+	int nLevel = GetCurrentLevel(nSkillID);
+	KSkill* pSkill = (KSkill*)g_SkillManager.GetSkill(nSkillID, nLevel);
+	return pSkill && pSkill->IsAura() && nLevel > 0 &&
+		(!Owner.IsPlayer() || IsPlayerSkillLearned(nSkillID));
+}
+
+int KSkillList::GetActiveAuraSkills(int* pSkills, int nCapacity)
+{
+	if (!pSkills || nCapacity <= 0 || m_nNpcIndex <= 0 || m_nNpcIndex >= MAX_NPC)
+		return 0;
+	KNpc& Owner = Npc[m_nNpcIndex];
+	int nCount = 0;
+	if (IsAuraSkillActive(Owner.m_ActiveAuraID))
+		pSkills[nCount++] = Owner.m_ActiveAuraID;
+	if (Owner.IsPlayer() && m_bAutoAuraSkills)
+	{
+		for (int i = 1; i < MAX_NPCSKILL && nCount < nCapacity; i++)
+		{
+			int nSkillID = m_Skills[i].SkillId;
+			if (nSkillID != Owner.m_ActiveAuraID && IsAuraSkillActive(nSkillID))
+				pSkills[nCount++] = nSkillID;
+		}
+	}
+	return nCount;
+}
+
 void KSkillList::ResetAuraSkillExp()
 {
 	m_nExpAuraId = 0;
 	m_nAuraExpFrames = 0;
+	m_bAutoAuraSkills = FALSE;
+	m_nAutoAuraCursor = 0;
+	memset(m_nAuraSkillExpId, 0, sizeof(m_nAuraSkillExpId));
+	memset(m_nAuraSkillExpFrames, 0, sizeof(m_nAuraSkillExpFrames));
 }
 
 void KSkillList::UpdateAuraSkillExp()
 {
-	if (m_nNpcIndex <= 0 || !Npc[m_nNpcIndex].IsPlayer())
+	if (m_nNpcIndex <= 0 || m_nNpcIndex >= MAX_NPC || !Npc[m_nNpcIndex].IsPlayer())
 		return;
 	KNpc& Owner = Npc[m_nNpcIndex];
-	int nSkillID = Owner.m_ActiveAuraID;
-	KSkill* pSkill = (KSkill*)g_SkillManager.GetSkill(nSkillID, GetCurrentLevel(nSkillID));
-	if (!pSkill || !pSkill->IsAura() || !IsPlayerSkillLearned(nSkillID) ||
-		Owner.m_RegionIndex < 0 || Owner.m_bExchangeServer || Owner.m_CurrentLife <= 0 ||
+	if (Owner.m_RegionIndex < 0 || Owner.m_bExchangeServer || Owner.m_CurrentLife <= 0 ||
 		Owner.m_Doing == do_death || Owner.m_Doing == do_revive)
 	{
 		ResetAuraSkillExp();
 		return;
 	}
-	if (m_nExpAuraId != nSkillID)
+	int nPlayer = Owner.GetPlayerIdx();
+	BOOL bAutoAura = nPlayer > 0 && nPlayer < MAX_PLAYER && Player[nPlayer].m_bFinishLoading &&
+		Player[nPlayer].m_nIndex == m_nNpcIndex && Player[nPlayer].m_nNetConnectIdx >= 0 &&
+		!Player[nPlayer].m_bExchangeServer && Player[nPlayer].CallPetFunction("PetAutoAuraEnabled") == 1;
+	if (m_bAutoAuraSkills != bAutoAura)
+		m_nAutoAuraCursor = 0;
+	m_bAutoAuraSkills = bAutoAura;
+	m_nExpAuraId = 0;
+	m_nAuraExpFrames = 0;
+	for (int i = 1; i < MAX_NPCSKILL; i++)
 	{
-		ResetAuraSkillExp();
-		m_nExpAuraId = nSkillID;
-	}
-	// GameServer 为18帧/秒；只累计实际激活帧，不补算离线和切图等待时间。
-	if (++m_nAuraExpFrames >= 18 * 10)
-	{
-		m_nAuraExpFrames = 0;
-		IncreasePlayerSkillExp(nSkillID, GetSkillExpMultiplier());
+		int nSkillID = m_Skills[i].SkillId;
+		if (!IsAuraSkillActive(nSkillID))
+		{
+			m_nAuraSkillExpId[i] = 0;
+			m_nAuraSkillExpFrames[i] = 0;
+			continue;
+		}
+		if (m_nAuraSkillExpId[i] != nSkillID)
+		{
+			m_nAuraSkillExpId[i] = nSkillID;
+			m_nAuraSkillExpFrames[i] = 0;
+		}
+		// 每个光环独立累计实际激活帧；右键与自动维持重合时仅累计一次。
+		if (++m_nAuraSkillExpFrames[i] >= 18 * 10)
+		{
+			m_nAuraSkillExpFrames[i] = 0;
+			IncreasePlayerSkillExp(nSkillID, GetSkillExpMultiplier());
+		}
+		if (nSkillID == Owner.m_ActiveAuraID)
+		{
+			m_nExpAuraId = nSkillID;
+			m_nAuraExpFrames = m_nAuraSkillExpFrames[i];
+		}
 	}
 }
 

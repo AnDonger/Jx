@@ -213,7 +213,7 @@ static BOOL IsPlayerCallbackFunction(const std::string& Function, int nScope)
 	static const char* Names[] =
 	{
 		"GetPetType", "GetPetHonor", "IsPetReleased", "GetPetFuncAuthority",
-		"GetPetFuncActive", "GetPetSettings", "GetItemInfo", "GetCash",
+		"GetPetFuncActive", "GetPetSettings", "GetItemInfo", "GetCash", "GetPlayerType",
 		"GetBit", "GetByte", "format", "type", "tonumber", "tostring",
 		"floor", "min", "max", "abs", "mod", "assert", "error"
 	};

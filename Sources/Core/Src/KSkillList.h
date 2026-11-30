@@ -40,6 +40,10 @@ public:
 	PLAYER_SKILL_BUFF m_SkillBuffs[16];
 	int m_nExpAuraId;
 	int m_nAuraExpFrames;
+	BOOL m_bAutoAuraSkills;
+	int m_nAutoAuraCursor;
+	int m_nAuraSkillExpId[MAX_NPCSKILL];
+	int m_nAuraSkillExpFrames[MAX_NPCSKILL];
 public:
 	KSkillList();
 	~KSkillList();
@@ -104,6 +108,10 @@ public:
 		memset(m_SkillBuffs, 0, sizeof(m_SkillBuffs));
 		m_nExpAuraId = 0;
 		m_nAuraExpFrames = 0;
+		m_bAutoAuraSkills = FALSE;
+		m_nAutoAuraCursor = 0;
+		memset(m_nAuraSkillExpId, 0, sizeof(m_nAuraSkillExpId));
+		memset(m_nAuraSkillExpFrames, 0, sizeof(m_nAuraSkillExpFrames));
 	};
 #ifndef _SERVER
 	void		SetSkillLevel(int nId, int nLevel);
@@ -145,6 +153,8 @@ public:
 	void	AddMonsterSkillExp(int nExp);
 	void	AddSummonKillSkillExp();
 	void	AddHitSkillExp(int nSkillID);
+	BOOL IsAuraSkillActive(int nSkillID);
+	int GetActiveAuraSkills(int* pSkills, int nCapacity);
 	void	UpdateAuraSkillExp();
 	void	ResetAuraSkillExp();
 	DWORD GetPlayerSkillCooldownFrames(int nSkillID);

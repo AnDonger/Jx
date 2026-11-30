@@ -2468,12 +2468,18 @@ BOOL KSkill::IsActiveAuraSource(int nLauncher) const
 		return FALSE;
 	KNpc& Source = Npc[nLauncher];
 	if (Source.m_CurrentLife <= 0 || Source.m_Doing == do_death || Source.m_Doing == do_revive ||
-		Source.m_RegionIndex < 0 || Source.m_bExchangeServer || !Source.m_ActiveAuraID)
+		Source.m_RegionIndex < 0 || Source.m_bExchangeServer)
 		return FALSE;
-	int nLevel = Source.m_SkillList.GetCurrentLevel(Source.m_ActiveAuraID);
-	KSkill* pAura = (KSkill*)g_SkillManager.GetSkill(Source.m_ActiveAuraID, nLevel);
-	return pAura && pAura->IsAura() && pAura->GetChildSkillId() == m_nId && nLevel == (int)m_ulLevel &&
-		(!Source.IsPlayer() || Source.m_SkillList.IsPlayerSkillLearned(Source.m_ActiveAuraID));
+	int AuraSkills[MAX_NPCSKILL];
+	int nCount = Source.m_SkillList.GetActiveAuraSkills(AuraSkills, MAX_NPCSKILL);
+	for (int i = 0; i < nCount; i++)
+	{
+		int nLevel = Source.m_SkillList.GetCurrentLevel(AuraSkills[i]);
+		KSkill* pAura = (KSkill*)g_SkillManager.GetSkill(AuraSkills[i], nLevel);
+		if (pAura && pAura->GetChildSkillId() == m_nId && nLevel == (int)m_ulLevel)
+			return TRUE;
+	}
+	return FALSE;
 #else
 	return FALSE;
 #endif

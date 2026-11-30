@@ -807,19 +807,33 @@ BOOL KNpc::ProcessState()
 #endif
 		// 光环技能
 	
-		if (m_ActiveAuraID && m_CurrentLife > 0 && m_Doing != do_death && m_Doing != do_revive)
+		int nAuraSkillID = m_ActiveAuraID;
+#ifdef _SERVER
+		int AuraSkills[MAX_NPCSKILL];
+		int nAuraCount = m_SkillList.GetActiveAuraSkills(AuraSkills, MAX_NPCSKILL);
+		if (nAuraCount > 0)
 		{
-			int nLevel = m_SkillList.GetCurrentLevel(m_ActiveAuraID);
+			// 正式服0x90每轮刷新一种光环，不改写右键选择或角色动作。
+			if (m_SkillList.m_nAutoAuraCursor >= nAuraCount)
+				m_SkillList.m_nAutoAuraCursor = 0;
+			nAuraSkillID = AuraSkills[m_SkillList.m_nAutoAuraCursor++];
+		}
+		else
+			nAuraSkillID = 0;
+#endif
+		if (nAuraSkillID && m_CurrentLife > 0 && m_Doing != do_death && m_Doing != do_revive)
+		{
+			int nLevel = m_SkillList.GetCurrentLevel(nAuraSkillID);
 			if (nLevel > 0)
 			{
 				int nMpsX, nMpsY;
 				SubWorld[m_SubWorldIndex].Map2Mps(m_RegionIndex, m_MapX, m_MapY, m_OffX, m_OffY, &nMpsX, &nMpsY);
-				_ASSERT(m_ActiveAuraID < MAX_SKILL && nLevel < MAX_SKILLLEVEL);
+				_ASSERT(nAuraSkillID < MAX_SKILL && nLevel < MAX_SKILLLEVEL);
 #ifdef _SERVER
 				GAME_AURA_SKILL_SYNC SkillCmd;
 				memset(&SkillCmd, 0, sizeof(SkillCmd));
 				SkillCmd.ID = this->m_dwID;
-				KSkill * pOrdinSkill = (KSkill *) g_SkillManager.GetSkill(m_ActiveAuraID, nLevel);
+				KSkill * pOrdinSkill = (KSkill *) g_SkillManager.GetSkill(nAuraSkillID, nLevel);
 				if (pOrdinSkill)
                 {
 			//		if (pOrdinSkill->GetSkillStyle() == SKILL_SS_Missles)
@@ -857,7 +871,7 @@ BOOL KNpc::ProcessState()
 					CONREGION(i).BroadCast(&SkillCmd, sizeof(SkillCmd), nMaxCount, m_MapX - POff[i].x, m_MapY - POff[i].y);
 				}
 #endif				
-				KSkill * pOrdinSkill1 = (KSkill *) g_SkillManager.GetSkill(m_ActiveAuraID, nLevel);
+				KSkill * pOrdinSkill1 = (KSkill *) g_SkillManager.GetSkill(nAuraSkillID, nLevel);
 				int nChildSkillId = 0;
 				if (pOrdinSkill1)
 				{
@@ -4115,7 +4129,7 @@ void KNpc::SetAuraSkill(int nSkillID)
 		}
 	}
 #ifdef _SERVER
-	if (m_ActiveAuraID != nSkillID)
+	if (m_ActiveAuraID != nSkillID && !m_SkillList.m_bAutoAuraSkills)
 		m_SkillList.ResetAuraSkillExp();
 #endif
 	m_ActiveAuraID = nSkillID;
