@@ -199,7 +199,7 @@ struct GAME_SUMMON_SYNC
 	WORD Dodge;
 	WORD AttackRating;
 	WORD Defense;
-	BYTE unknown_1;
+	BYTE AttackMode; // 1 active, 0 passive.
 	short AttackSpeed;
 	short CastSpeed;
 };

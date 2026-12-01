@@ -210,8 +210,7 @@ public:
 	DWORD m_dwSummonTarget;
 	int m_nSummonOwnerTarget;
 	DWORD m_dwSummonOwnerTarget;
-	int m_nSummonRetaliationTarget;
-	DWORD m_dwSummonRetaliationTarget;
+	BOOL m_bSummonActiveAttack; // Owner preference: 1 active, 0 passive.
 	int GetCombatOwner() const;
 	int GetSummon() const;
 	void SyncSummon(BOOL bRemoved = FALSE);

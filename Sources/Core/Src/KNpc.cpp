@@ -140,8 +140,9 @@ void KNpc::Init()
 	m_Treasure1 = 0;
 	m_nSummonOwner = m_nSummonSkill = m_nSummonIndex = 0;
 	m_dwSummonTarget = 0;
-	m_nSummonOwnerTarget = m_nSummonRetaliationTarget = 0;
-	m_dwSummonOwnerTarget = m_dwSummonRetaliationTarget = 0;
+	m_nSummonOwnerTarget = 0;
+	m_bSummonActiveAttack = TRUE;
+	m_dwSummonOwnerTarget = 0;
 	m_dwSummonOwner = m_dwSummonId = 0;
 #endif
 	m_Series = series_metal;
@@ -1908,7 +1909,6 @@ void KNpc::DoSkill(int nX, int nY)
 			if (nX == -1 && ((KSkill*)pSkill)->IsTargetEnemy())
 			{
 				NpcSet.NotifySummonOwnerAttack(m_Index, nY, TRUE);
-				NpcSet.NotifySummonAttacked(nY, m_Index);
 			}
 
 			m_SkillParam1 = nX;
@@ -2871,8 +2871,8 @@ BOOL KNpc::ReceiveDamage(int nLauncher, BOOL bIsMelee, void *pData, BOOL bUseAR,
 	if (!pData)
 		return FALSE;
 
-	// Even a dodged hostile hit starts defensive assistance.
-	NpcSet.NotifySummonAttacked(m_Index, nLauncher);
+	// Actual player ground/AOE hits start assistance even when the target dodges.
+	NpcSet.NotifySummonOwnerAttack(nLauncher, m_Index, FALSE);
 
 	KMagicAttrib *pTemp = NULL;
 
@@ -7658,8 +7658,8 @@ void KNpc::SyncSummon(BOOL bRemoved)
 	Sync.DamageMin = SummonWord(nMin);
 	Sync.DamageMax = SummonWord(nMax);
 	// Receiver 0x7BBE50 and actions 0x77F7A0: +18/+20 are signed action speeds.
-	// The flag at +17 is 1 in both official summon samples; its use is unknown.
-	Sync.unknown_1 = 1;
+	// Client 0x7BC140 copies +17 to the creature mode byte (+46).
+	Sync.AttackMode = Npc[nOwner].m_bSummonActiveAttack ? 1 : 0;
 	Sync.AttackSpeed = (short)min(32767, max(-32768, m_CurrentAttackSpeed));
 	Sync.CastSpeed = (short)min(32767, max(-32768, m_CurrentCastSpeed));
 	g_pServer->PackDataToClient(Player[Npc[nOwner].m_nPlayerIdx].m_nNetConnectIdx, &Sync, sizeof(Sync));

@@ -845,6 +845,8 @@ bool CoreServerShell::CheckProtocolSize(const char* pChar, int nSize)
 	{
 		if (nSize < 4 || *(const WORD*)(pChar + 1) + PROTOCOL_MSG_SIZE != nSize)
 			return false;
+		if ((BYTE)pChar[3] == 0x13)
+			return nSize == 5 && (BYTE)pChar[4] <= 2;
 		if ((BYTE)pChar[3] == 0x34)
 			return nSize == sizeof(GAME_CHARACTER_DETAILS_COMMAND);
 		if ((BYTE)pChar[3] == 0x0B)

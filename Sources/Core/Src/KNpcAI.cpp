@@ -2361,11 +2361,10 @@ void KNpcAI::ProcessSummon()
 		return;
 	Summon.m_NextAITime = dwNow + Summon.m_AIMAXTime;
 	int nOwnerDistance = NpcSet.GetDistance(m_nIndex, nOwner);
-	// Owner attack always wins; retain a separate defensive fallback.
+	// The owner-selected target wins; only active mode may acquire an idle enemy.
 	int nTarget = NpcSet.SelectSummonTarget(m_nIndex);
 
-	if (nTarget > 0 && Npc[nTarget].m_CurrentLife > 0 &&
-		NpcSet.GetDistance(nOwner, nTarget) <= Summon.m_CurrentActiveRadius && Summon.SetActiveSkill(1))
+	if (nTarget > 0 && Summon.SetActiveSkill(1))
 	{
 		Summon.m_nPeopleIdx = nTarget;
 		// Summons can fire at close targets; ordinary AI tries to back away first.

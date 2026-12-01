@@ -201,7 +201,8 @@ public:
 	BOOL IsValidSummonTarget(int nSummon, int nTarget, DWORD dwTarget);
 	int SelectSummonTarget(int nSummon);
 	void NotifySummonOwnerAttack(int nOwner, int nTarget, BOOL bTargeted);
-	void NotifySummonAttacked(int nVictim, int nAttacker);
+	void SetSummonAttackMode(int nOwner, BOOL bActive);
+	int FindSummonEnemy(int nSummon);
 	BOOL SyncNpc(DWORD dwID, int nPlayerIdx);
 	void BroadcastRemove(int nIndex, int nExceptClient = -1);
 #endif

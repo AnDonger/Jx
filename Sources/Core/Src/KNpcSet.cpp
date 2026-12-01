@@ -1452,9 +1452,7 @@ BOOL KNpcSet::IsValidSummonTarget(int nSummon, int nTarget, DWORD dwTarget)
 		Target.m_Doing != do_death && Target.m_Doing != do_revive && Target.m_RegionIndex >= 0 &&
 		Target.m_SubWorldIndex == Summon.m_SubWorldIndex &&
 		Npc[nOwner].m_SubWorldIndex == Summon.m_SubWorldIndex &&
-		GetRelation(nSummon, nTarget) == relation_enemy &&
-		GetDistance(nOwner, nSummon) <= Summon.m_CurrentActiveRadius &&
-		GetDistance(nOwner, nTarget) <= Summon.m_CurrentActiveRadius;
+		GetRelation(nSummon, nTarget) == relation_enemy;
 }
 
 int KNpcSet::SelectSummonTarget(int nSummon)
@@ -1467,17 +1465,20 @@ int KNpcSet::SelectSummonTarget(int nSummon)
 		Summon.m_nSummonOwnerTarget = 0;
 		Summon.m_dwSummonOwnerTarget = 0;
 	}
-	if (!IsValidSummonTarget(nSummon, Summon.m_nSummonRetaliationTarget, Summon.m_dwSummonRetaliationTarget))
+	int nTarget = Summon.m_nSummonOwnerTarget;
+	int nOwner = Summon.GetCombatOwner();
+	if (!nTarget && nOwner && Npc[nOwner].m_bSummonActiveAttack)
 	{
-		Summon.m_nSummonRetaliationTarget = 0;
-		Summon.m_dwSummonRetaliationTarget = 0;
+		if (IsValidSummonTarget(nSummon, Summon.m_nPeopleIdx, Summon.m_dwSummonTarget))
+			nTarget = Summon.m_nPeopleIdx;
+		else
+			nTarget = FindSummonEnemy(nSummon);
 	}
-	int nTarget = Summon.m_nSummonOwnerTarget ? Summon.m_nSummonOwnerTarget : Summon.m_nSummonRetaliationTarget;
 	DWORD dwTarget = nTarget ? Npc[nTarget].m_dwID : 0;
 	if (Summon.m_nPeopleIdx != nTarget || Summon.m_dwSummonTarget != dwTarget)
 		g_DebugLog("[SummonTarget] owner=%lu summon=%lu target=%lu source=%s",
 			Summon.m_dwSummonOwner, Summon.m_dwID, dwTarget,
-			Summon.m_nSummonOwnerTarget ? "owner" : (nTarget ? "retaliation" : "follow"));
+			Summon.m_nSummonOwnerTarget ? "owner" : (nTarget ? "active" : "follow"));
 	Summon.m_nPeopleIdx = nTarget;
 	Summon.m_dwSummonTarget = dwTarget;
 	return nTarget;
@@ -1504,32 +1505,62 @@ void KNpcSet::NotifySummonOwnerAttack(int nOwner, int nTarget, BOOL bTargeted)
 	Summon.m_NextAITime = SubWorld[Summon.m_SubWorldIndex].m_dwCurrentTime;
 }
 
-void KNpcSet::NotifySummonAttacked(int nVictim, int nAttacker)
+void KNpcSet::SetSummonAttackMode(int nOwner, BOOL bActive)
 {
-	if (nVictim <= 0 || nVictim >= MAX_NPC || nAttacker <= 0 || nAttacker >= MAX_NPC)
+	if (nOwner <= 0 || nOwner >= MAX_NPC || !Npc[nOwner].IsPlayer())
 		return;
-	// Also covers actual hostile ground/AOE hits before hit/dodge resolution.
-	NotifySummonOwnerAttack(nAttacker, nVictim, FALSE);
-	KNpc& Victim = Npc[nVictim];
-	KNpc& Attacker = Npc[nAttacker];
-	int nOwner = Victim.GetCombatOwner();
-	if (!nOwner || Victim.m_CurrentLife <= 0 || Victim.m_Doing == do_death ||
-		Victim.m_Doing == do_revive || Victim.m_RegionIndex < 0 ||
-		Attacker.m_CurrentLife <= 0 || Attacker.m_Doing == do_death ||
-		Attacker.m_Doing == do_revive || Attacker.m_RegionIndex < 0 ||
-		Attacker.m_SubWorldIndex != Victim.m_SubWorldIndex ||
-		GetRelation(nVictim, nAttacker) != relation_enemy)
-		return;
-	int nSummon = Npc[nOwner].GetSummon();
+	KNpc& Owner = Npc[nOwner];
+	BOOL bChanged = Owner.m_bSummonActiveAttack != (bActive ? TRUE : FALSE);
+	Owner.m_bSummonActiveAttack = bActive ? TRUE : FALSE;
+	int nSummon = Owner.GetSummon();
 	if (!nSummon)
 		return;
 	KNpc& Summon = Npc[nSummon];
-	if (!IsValidSummonTarget(nSummon, nAttacker, Attacker.m_dwID))
+	if (!bChanged)
+	{
+		Summon.SyncSummon();
 		return;
-	Summon.m_nSummonRetaliationTarget = nAttacker;
-	Summon.m_dwSummonRetaliationTarget = Attacker.m_dwID;
-	SelectSummonTarget(nSummon);
+	}
+	// Changing modes starts a new engagement; old automatic targets cannot leak into passive mode.
+	Summon.m_nPeopleIdx = Summon.m_nSummonOwnerTarget = 0;
+	Summon.m_dwSummonTarget = Summon.m_dwSummonOwnerTarget = 0;
+	Summon.SendCommand(do_stand);
 	Summon.m_NextAITime = SubWorld[Summon.m_SubWorldIndex].m_dwCurrentTime;
+	Summon.SyncSummon();
+	g_DebugLog("[SummonMode] owner=%lu summon=%lu active=%d", Owner.m_dwID, Summon.m_dwID, Owner.m_bSummonActiveAttack);
+}
+
+int KNpcSet::FindSummonEnemy(int nSummon)
+{
+	KNpc& Summon = Npc[nSummon];
+	int nRadius = min(Summon.m_CurrentActiveRadius, Summon.m_AiParam[2]);
+	if (Summon.m_RegionIndex < 0 || nRadius <= 0)
+		return 0;
+	KSubWorld& World = SubWorld[Summon.m_SubWorldIndex];
+	KRegion& Origin = World.m_Region[Summon.m_RegionIndex];
+	int nBest = 0, nBestDistance = nRadius + 1;
+	// The configured acquire radius is at most the 512-pixel catchup distance.
+	// Search local spatial lists rather than every NPC in every loaded map.
+	for (int i = -1; i < 8; i++)
+	{
+		int nRegion = i < 0 ? Summon.m_RegionIndex : Origin.m_nConnectRegion[i];
+		if (nRegion < 0)
+			continue;
+		for (KIndexNode* pNode = (KIndexNode*)World.m_Region[nRegion].m_NpcList.GetHead();
+			pNode; pNode = (KIndexNode*)pNode->GetNext())
+		{
+			int nTarget = pNode->m_nIndex;
+			if (Npc[nTarget].m_Kind != kind_normal || !IsValidSummonTarget(nSummon, nTarget, Npc[nTarget].m_dwID))
+				continue;
+			int nDistance = GetDistance(nSummon, nTarget);
+			if (nDistance < nBestDistance || (nDistance == nBestDistance && nTarget < nBest))
+			{
+				nBest = nTarget;
+				nBestDistance = nDistance;
+			}
+		}
+	}
+	return nBest;
 }
 
 void KNpcSet::CheckSummonDistance(int nOwner)
@@ -1596,8 +1627,8 @@ void KNpcSet::MoveOwnedSummon(int nOwner)
 	Summon.m_DesY = Summon.m_OriginY;
 	Summon.m_nPeopleIdx = 0;
 	Summon.m_dwSummonTarget = 0;
-	Summon.m_nSummonOwnerTarget = Summon.m_nSummonRetaliationTarget = 0;
-	Summon.m_dwSummonOwnerTarget = Summon.m_dwSummonRetaliationTarget = 0;
+	Summon.m_nSummonOwnerTarget = 0;
+	Summon.m_dwSummonOwnerTarget = 0;
 	Summon.m_nLastDamageIdx = Summon.m_nLastPoisonDamageIdx = 0;
 	Summon.m_SkillParam1 = Summon.m_SkillParam2 = 0;
 	Summon.SendCommand(do_none);

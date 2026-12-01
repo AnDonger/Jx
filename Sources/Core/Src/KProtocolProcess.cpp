@@ -3596,6 +3596,17 @@ void KProtocolProcess::CurrentExtensionCommand(int nIndex, BYTE* pProtocol)
 	memcpy(&wLength, pProtocol + 1, sizeof(wLength));
 	if (wLength < 3)
 		return;
+	if (pProtocol[3] == 0x13)
+	{
+		int nOwner = Player[nIndex].m_nIndex;
+		if (wLength == 4 && pProtocol[4] <= 2 && nOwner > 0 && nOwner < MAX_NPC)
+		{
+			// The client sends 0 for a button toggle, 1/2 for its saved preference.
+			BOOL bActive = pProtocol[4] ? pProtocol[4] == 1 : !Npc[nOwner].m_bSummonActiveAttack;
+			NpcSet.SetSummonAttackMode(nOwner, bActive);
+		}
+		return;
+	}
 	if (pProtocol[3] == 0x1C)
 	{
 		if (wLength + 1 != sizeof(GAME_TARGET_SELECTION_COMMAND))
