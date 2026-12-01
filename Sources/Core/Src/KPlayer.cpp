@@ -120,6 +120,8 @@ void	KPlayer::Release()
 	m_bPetStateDirty = TRUE;
 	m_bImmortalPetInitialized = FALSE;
 	m_bImmortalPetWasEnabled = FALSE;
+	m_bImmortalPetRefreshRequired = TRUE;
+	ZeroMemory(&m_LastImmortalPetSync, sizeof(m_LastImmortalPetSync));
 	m_dwUseItemScriptID = 0;
 	m_dwUseItemID = 0;
 	m_nUseItemWorld = -1;
@@ -7320,35 +7322,58 @@ void KPlayer::SendImmortalPetData(int nClient, BOOL bFull)
 {
 	if (!g_pServer || nClient < 0 || nClient != m_nNetConnectIdx || !m_bFinishLoading)
 		return;
-	if (!IsPetPromote() && m_bImmortalPetWasEnabled)
+	PLAYER_IMMORTAL_PET_DATA Current = {};
+	if (IsPetPromote())
+	{
+		Current = m_Pet.Immortal;
+		if (!m_Pet.Released || !m_Pet.Honor)
+			Current.Strength = Current.Dexterity = Current.Constitution = Current.Intellect = 0;
+	}
+	if (m_bImmortalPetInitialized && !m_bImmortalPetRefreshRequired)
+	{
+		if (memcmp(&Current, &m_LastImmortalPetSync, sizeof(Current)) == 0)
+			return;
+		PLAYER_IMMORTAL_PET_DATA Previous = m_LastImmortalPetSync;
+		Previous.Exp = Current.Exp;
+		if (Current.Enabled && memcmp(&Current, &Previous, sizeof(Current)) == 0)
+		{
+			// DB/6只更新绝对经验；DB/8会触发仙兽界面重新显示。
+			BYTE Experience[] = {0xDB, 7, 0, 6, 0, 0, 0, 0};
+			memcpy(Experience + 4, &Current.Exp, sizeof(Current.Exp));
+			if (SUCCEEDED(g_pServer->PackDataToClient(nClient, Experience, sizeof(Experience))))
+				m_LastImmortalPetSync = Current;
+			return;
+		}
+	}
+	if (!Current.Enabled && m_bImmortalPetWasEnabled)
 	{
 		// DB/8 disabled分支不移除旧值，删除时先用确证的DB/12清缓存。
 		BYTE Clear[] = {0xDB, 3, 0, 12};
-		g_pServer->PackDataToClient(nClient, Clear, sizeof(Clear));
+		if (FAILED(g_pServer->PackDataToClient(nClient, Clear, sizeof(Clear))))
+			return;
 	}
 	GAME_IMMORTAL_PET_SYNC Sync = {};
 	Sync.ProtocolType = 0xDB;
 	Sync.Length = sizeof(Sync) - 1;
 	// DB/14首次直接应用；此后必须使用DB/8按旧值扣除、新值增加。
 	Sync.Subtype = m_bImmortalPetInitialized ? 8 : 14;
-	const PLAYER_IMMORTAL_PET_DATA& State = m_Pet.Immortal;
-	Sync.Enabled = IsPetPromote() ? 1 : 0;
+	Sync.Enabled = Current.Enabled ? 1 : 0;
 	if (Sync.Enabled)
 	{
-		Sync.Rebirth = State.Rebirth;
-		Sync.Level = State.Level;
-		Sync.Exp = State.Exp;
-		Sync.NextExp = State.NextExp;
-		Sync.Talent = State.Talent;
-		if (m_Pet.Released && m_Pet.Honor)
-		{
-			Sync.Strength = State.Strength;
-			Sync.Dexterity = State.Dexterity;
-			Sync.Constitution = State.Constitution;
-			Sync.Intellect = State.Intellect;
-		}
+		Sync.Rebirth = Current.Rebirth;
+		Sync.Level = Current.Level;
+		Sync.Exp = Current.Exp;
+		Sync.NextExp = Current.NextExp;
+		Sync.Talent = Current.Talent;
+		Sync.Strength = Current.Strength;
+		Sync.Dexterity = Current.Dexterity;
+		Sync.Constitution = Current.Constitution;
+		Sync.Intellect = Current.Intellect;
 	}
-	g_pServer->PackDataToClient(nClient, &Sync, sizeof(Sync));
+	if (FAILED(g_pServer->PackDataToClient(nClient, &Sync, sizeof(Sync))))
+		return;
+	m_LastImmortalPetSync = Current;
+	m_bImmortalPetRefreshRequired = FALSE;
 	m_bImmortalPetInitialized = TRUE;
 	m_bImmortalPetWasEnabled = Sync.Enabled != 0;
 }
@@ -7468,7 +7493,8 @@ void KPlayer::SendPetRemoveData(int nClient)
 	pSync->Color = m_Pet.Color;
 	pSync->PickMask = m_Pet.PickMask;
 	pSync->SellMask = m_Pet.SellMask;
-	g_pServer->PackDataToClient(nClient, Buffer, sizeof(Buffer));
+	if (SUCCEEDED(g_pServer->PackDataToClient(nClient, Buffer, sizeof(Buffer))) && nClient == m_nNetConnectIdx)
+		m_bImmortalPetRefreshRequired = TRUE;
 }
 
 void KPlayer::SendPetSyncData(int nClient, BOOL bFull)

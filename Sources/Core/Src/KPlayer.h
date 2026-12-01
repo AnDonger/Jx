@@ -176,6 +176,8 @@ public:
 	BOOL m_bPetStateDirty;
 	BOOL m_bImmortalPetInitialized;
 	BOOL m_bImmortalPetWasEnabled;
+	BOOL m_bImmortalPetRefreshRequired;
+	PLAYER_IMMORTAL_PET_DATA m_LastImmortalPetSync;
 	DWORD			m_dwUseItemScriptID;
 	DWORD			m_dwUseItemID;
 	int				m_nUseItemWorld;
