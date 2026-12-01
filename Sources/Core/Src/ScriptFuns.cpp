@@ -960,7 +960,7 @@ int LuaReadIniValue(Lua_State* L)
 	KIniFile File;
 	char szValue[512] = {};
 	if ((nCount != 3 && nCount != 4) || !pszPath || !pszSection || !pszKey || !pszDefault ||
-		strnicmp(pszPath, "\\settings\\", 10) || strchr(pszPath, '/') || strlen(pszPath) >= MAX_PATH || strstr(pszPath, "..") || strchr(pszPath, ':') ||
+		(strnicmp(pszPath, "\\settings\\", 10) && strnicmp(pszPath, "\\ServerConfig\\", 14)) || strchr(pszPath, '/') || strlen(pszPath) >= MAX_PATH || strstr(pszPath, "..") || strchr(pszPath, ':') ||
 		strlen(pszSection) > 127 || strlen(pszKey) > 127 || strlen(pszDefault) >= sizeof(szValue) || !File.Load((char*)pszPath))
 	{
 		Lua_PushNil(L);
@@ -3621,6 +3621,11 @@ int LuaGetImmortalPetInfo(Lua_State* L)
 	lua_newtable(L);
 	int nTable = Lua_GetTopIndex(L);
 	SetScriptItemInteger(L, nTable, "MaxRebirth", 255);
+	const PLAYER_IMMORTAL_GROWTH_DATA& Growth = pPlayer->m_Pet.Growth;
+	SetScriptItemInteger(L, nTable, "GrowthVersion", Growth.Version);
+	SetScriptItemInteger(L, nTable, "GrowthSeed", Growth.Seed);
+	SetScriptItemInteger(L, nTable, "GrowthFinishLevel", Growth.FinishLevel);
+	SetScriptItemInteger(L, nTable, "GrowthClass", Growth.OwnerClass);
 	SetScriptItemInteger(L, nTable, "Talent", State.Talent);
 	SetScriptItemInteger(L, nTable, "Rebirth", (int)State.Rebirth);
 	SetScriptItemInteger(L, nTable, "Level", (int)State.Level);
@@ -3637,7 +3642,8 @@ int LuaSetImmortalPetInfo(Lua_State* L)
 {
 	KPlayer* pPlayer = GetScriptPetPlayer(L, TRUE);
 	int Values[9] = {};
-	BOOL bDone = pPlayer && Lua_GetTopIndex(L) == 9;
+	int nCount = Lua_GetTopIndex(L);
+	BOOL bDone = pPlayer && (nCount == 9 || nCount == 13);
 	for (int i = 0; bDone && i < 9; i++)
 		bDone = ReadScriptInteger(L, i + 1, i == 2 ? 1 : 0, i == 0 ? 2 : (i == 1 ? 255 : 0x7fffffff), &Values[i]);
 	PLAYER_IMMORTAL_PET_DATA State = {};
@@ -3653,7 +3659,21 @@ int LuaSetImmortalPetInfo(Lua_State* L)
 		State.Dexterity = Values[6];
 		State.Constitution = Values[7];
 		State.Intellect = Values[8];
-		bDone = pPlayer->SetImmortalPetState(State);
+		PLAYER_IMMORTAL_GROWTH_DATA Growth = pPlayer->m_Pet.Growth;
+		if (nCount == 13)
+		{
+			int Recipe[4] = {};
+			for (int i = 0; bDone && i < 4; i++)
+				bDone = ReadScriptInteger(L, i + 10, 0, i == 0 ? 1 : (i == 1 ? 2147483646 : (i == 2 ? 35 : 2)), &Recipe[i]);
+			Growth.Version = (BYTE)Recipe[0];
+			Growth.Seed = Recipe[1];
+			Growth.FinishLevel = (BYTE)Recipe[2];
+			Growth.OwnerClass = (BYTE)Recipe[3];
+			Growth.Reserved = 0;
+		}
+		bDone = bDone && pPlayer->IsValidImmortalPetGrowth(State, Growth) && pPlayer->SetImmortalPetState(State);
+		if (bDone)
+			pPlayer->m_Pet.Growth = Growth;
 	}
 	if (!bDone)
 	{

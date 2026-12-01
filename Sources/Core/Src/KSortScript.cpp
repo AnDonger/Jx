@@ -64,6 +64,7 @@ static void ReadScriptTokens(const std::string& Text, std::vector<std::string>& 
 		}
 		if (c == '\'' || c == '"' || Text.compare(i, 2, "[[") == 0)
 		{
+			size_t nStringBegin = i;
 			if (Text.compare(i, 2, "[[") == 0)
 			{
 				size_t nEnd = Text.find("]]", i + 2);
@@ -84,7 +85,7 @@ static void ReadScriptTokens(const std::string& Text, std::vector<std::string>& 
 						break;
 				}
 			}
-			Tokens.push_back("<string>");
+			Tokens.push_back("<string>" + Text.substr(nStringBegin, i - nStringBegin));
 			continue;
 		}
 		if (IsScriptNameChar(c))
@@ -101,10 +102,11 @@ static void ReadScriptTokens(const std::string& Text, std::vector<std::string>& 
 	}
 }
 
-static void LoadNpcScriptCalls(DWORD dwScriptId, const char *pszFile)
+static void LoadNpcScriptCallSource(const char *pszFile, KNpcScriptCalls& Calls,
+	std::set<std::string>& Included, int nIncludeDepth)
 {
-	KNpcScriptCalls& Calls = g_NpcScriptCalls[dwScriptId];
-	Calls.clear();
+	if (nIncludeDepth > 8 || !Included.insert(pszFile).second)
+		return;
 	KPakFile File;
 	if (!File.Open(pszFile) || File.Size() == 0 || File.Size() > 1024 * 1024)
 		return;
@@ -119,12 +121,41 @@ static void LoadNpcScriptCalls(DWORD dwScriptId, const char *pszFile)
 	for (size_t i = 0; i < Tokens.size(); i++)
 	{
 		const std::string& Token = Tokens[i];
+		// Resolve top-level literal imports in execution order; calls inside functions remain checked.
+		if (!nDepth && Token == "Include" && i + 3 < Tokens.size())
+		{
+			if (Tokens[i] != "Include" || Tokens[i + 1] != "(" || Tokens[i + 3] != ")")
+				continue;
+			const std::string& Literal = Tokens[i + 2];
+			if (Literal.size() < 10 || Literal.compare(0, 8, "<string>") ||
+				(Literal[8] != '"' && Literal[8] != '\''))
+				continue;
+			std::string Path;
+			for (size_t j = 9; j + 1 < Literal.size(); j++)
+			{
+				unsigned char c = Literal[j];
+				if (c >= 128 && j + 2 < Literal.size())
+				{
+					Path += c;
+					Path += Literal[++j];
+				}
+				else if (c == '\\' && j + 2 < Literal.size())
+					Path += Literal[++j];
+				else
+					Path += c;
+			}
+			if (Path.size() < MAX_PATH && !strnicmp(Path.c_str(), "\\script\\", 8) &&
+				Path.find("..") == std::string::npos && Path.find(':') == std::string::npos &&
+				Path.find('/') == std::string::npos)
+				LoadNpcScriptCallSource(Path.c_str(), Calls, Included, nIncludeDepth + 1);
+			continue;
+		}
 		if (Token == "function")
 		{
 			if (nDepth == 0 && i + 2 < Tokens.size() && Tokens[i + 2] == "(")
 			{
 				Function = Tokens[++i];
-				Calls[Function];
+				Calls[Function].clear();
 				while (i < Tokens.size() && Tokens[i] != ")")
 					i++;
 			}
@@ -173,6 +204,14 @@ static void LoadNpcScriptCalls(DWORD dwScriptId, const char *pszFile)
 				Calls[Function].insert(Token);
 		}
 	}
+}
+
+static void LoadNpcScriptCalls(DWORD dwScriptId, const char *pszFile)
+{
+	KNpcScriptCalls& Calls = g_NpcScriptCalls[dwScriptId];
+	Calls.clear();
+	std::set<std::string> Included;
+	LoadNpcScriptCallSource(pszFile, Calls, Included, 0);
 }
 
 static BOOL IsItemTransactionFunction(const std::string& Function)

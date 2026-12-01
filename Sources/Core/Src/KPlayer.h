@@ -99,6 +99,17 @@ struct PLAYER_IMMORTAL_PET_DATA
 };
 static_assert(sizeof(PLAYER_IMMORTAL_PET_DATA) == 40, "SPG1 v8 immortal pet record");
 
+// Versioned deterministic growth recipe; zero means a preserved legacy round.
+struct PLAYER_IMMORTAL_GROWTH_DATA
+{
+	DWORD Seed;
+	BYTE FinishLevel;
+	BYTE OwnerClass;
+	BYTE Version;
+	BYTE Reserved;
+};
+static_assert(sizeof(PLAYER_IMMORTAL_GROWTH_DATA) == 8, "SPG1 v11 growth recipe");
+
 struct PLAYER_PET_DATA
 {
 	BYTE Type;
@@ -115,8 +126,9 @@ struct PLAYER_PET_DATA
 	BYTE AttributeSources[2];
 	BYTE Reserved[2];
 	PLAYER_IMMORTAL_PET_DATA Immortal;
+	PLAYER_IMMORTAL_GROWTH_DATA Growth;
 };
-static_assert(sizeof(PLAYER_PET_DATA) == 108, "SPG1 v8 pet record");
+static_assert(sizeof(PLAYER_PET_DATA) == 116, "SPG1 v11 pet record");
 
 class KIniFile;
 
@@ -183,6 +195,7 @@ public:
 	BOOL			IsPetAttrFull() const;
 	BOOL			IsValidImmortalPetState(const PLAYER_IMMORTAL_PET_DATA& State) const;
 	BOOL			SetImmortalPetState(const PLAYER_IMMORTAL_PET_DATA& State);
+	BOOL			IsValidImmortalPetGrowth(const PLAYER_IMMORTAL_PET_DATA& State, const PLAYER_IMMORTAL_GROWTH_DATA& Growth) const;
 	void			ApplyImmortalPetAttributes();
 	void			SendImmortalPetData(int nClient, BOOL bFull);
 	BOOL			SetPetReleased(int nReleased);

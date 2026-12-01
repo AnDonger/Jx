@@ -85,13 +85,13 @@ static BOOL LoadPlayerMaximumWeight(const TRoleData* pRole, int& MaximumWeight)
 		return FALSE;
 	PLAYER_SKILL_EXT_HEADER Header;
 	memcpy(&Header, (const BYTE*)pRole + dwOffset, sizeof(Header));
-	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || Header.Version < 1 || Header.Version > 10)
+	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || Header.Version < 1 || Header.Version > 11)
 		return FALSE;
 	if (Header.Version < 10)
 		return TRUE;
 	if (Header.SkillCount != pRole->nFightSkillCount || Header.BuffCount > 16 ||
 		dwLength != sizeof(Header) + Header.SkillCount * sizeof(PLAYER_SKILL_EXT_RECORD_V3) +
-		Header.BuffCount * sizeof(PLAYER_SKILL_BUFF) + sizeof(PLAYER_PET_DATA) +
+		Header.BuffCount * sizeof(PLAYER_SKILL_BUFF) + (Header.Version >= 11 ? sizeof(PLAYER_PET_DATA) : 108) +
 		sizeof(PLAYER_MORPH_DATA) + sizeof(PLAYER_INVENTORY_EXPANSION) + sizeof(DWORD) +
 		sizeof(PLAYER_MORPH_BUFF_DATA) + sizeof(int))
 		return FALSE;
@@ -120,11 +120,11 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 	PLAYER_SKILL_EXT_HEADER Header;
 	memcpy(&Header, pData, sizeof(Header));
 	DWORD dwRecordSize = Header.Version >= 3 ? sizeof(PLAYER_SKILL_EXT_RECORD_V3) : sizeof(PLAYER_SKILL_EXT_RECORD);
-	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || (Header.Version < 1 || Header.Version > 10) ||
+	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || (Header.Version < 1 || Header.Version > 11) ||
 		Header.SkillCount != pRole->nFightSkillCount || Header.SkillCount >= MAX_NPCSKILL || Header.BuffCount > 16 ||
 		dwLength != sizeof(Header) + Header.SkillCount * dwRecordSize +
 		Header.BuffCount * sizeof(PLAYER_SKILL_BUFF) +
-		(Header.Version >= 2 ? (Header.Version >= 8 ? sizeof(PLAYER_PET_DATA) : (Header.Version >= 7 ? 68 : 48)) : 0) +
+		(Header.Version >= 2 ? (Header.Version >= 11 ? sizeof(PLAYER_PET_DATA) : (Header.Version >= 8 ? 108 : (Header.Version >= 7 ? 68 : 48))) : 0) +
 		(Header.Version >= 4 ? sizeof(PLAYER_MORPH_DATA) : 0) +
 		(Header.Version >= 5 ? sizeof(PLAYER_INVENTORY_EXPANSION) : 0) +
 		(Header.Version >= 6 ? sizeof(DWORD) : 0) +
@@ -194,7 +194,7 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 	ZeroMemory(&Pet, sizeof(Pet));
 	if (Header.Version >= 2)
 	{
-		DWORD dwPetSize = Header.Version >= 8 ? sizeof(Pet) : (Header.Version >= 7 ? 68 : 48);
+		DWORD dwPetSize = Header.Version >= 11 ? sizeof(Pet) : (Header.Version >= 8 ? 108 : (Header.Version >= 7 ? 68 : 48));
 		memcpy(&Pet, pData, dwPetSize);
 		pData += dwPetSize;
 		if (Pet.Type > 127)
@@ -204,7 +204,7 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 			Pet.OwnedTypes[Pet.Type / 8] |= (BYTE)(1 << (Pet.Type % 8));
 			Pet.AttributeSources[0] = Pet.Type;
 		}
-		if (!Player.IsValidImmortalPetState(Pet.Immortal))
+		if (!Player.IsValidImmortalPetState(Pet.Immortal) || !Player.IsValidImmortalPetGrowth(Pet.Immortal, Pet.Growth))
 			return FALSE;
 		if ((Pet.OwnedTypes[0] & 1) || Pet.Reserved[0] || Pet.Reserved[1])
 			return FALSE;
@@ -371,7 +371,7 @@ static int SavePlayerSkillExtension(KNpc& Owner, KSkillList& List, const PLAYER_
 		if (List.m_SkillBuffs[i].BuffId && List.m_SkillBuffs[i].EndTime > dwNow)
 			dwBuffCount++;
 	}
-	PLAYER_SKILL_EXT_HEADER Header = {PLAYER_SKILL_EXT_MAGIC, 10, List.GetCount(), dwBuffCount};
+	PLAYER_SKILL_EXT_HEADER Header = {PLAYER_SKILL_EXT_MAGIC, 11, List.GetCount(), dwBuffCount};
 	DWORD dwSize = sizeof(Header) + Header.SkillCount * sizeof(PLAYER_SKILL_EXT_RECORD_V3) +
 		dwBuffCount * sizeof(PLAYER_SKILL_BUFF) + sizeof(Pet) + sizeof(PLAYER_MORPH_DATA) + sizeof(Expansion) + sizeof(LastCampChangeTime) + sizeof(PLAYER_MORPH_BUFF_DATA) + sizeof(MaximumWeight);
 	if (dwSize > dwCapacity || MaximumWeight < 0)

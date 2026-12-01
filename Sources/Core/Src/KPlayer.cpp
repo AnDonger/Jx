@@ -7284,6 +7284,18 @@ BOOL KPlayer::IsValidImmortalPetState(const PLAYER_IMMORTAL_PET_DATA& State) con
 	return ullTotal <= Caps[State.Talent];
 }
 
+BOOL KPlayer::IsValidImmortalPetGrowth(const PLAYER_IMMORTAL_PET_DATA& State, const PLAYER_IMMORTAL_GROWTH_DATA& Growth) const
+{
+	if (!Growth.Version)
+	{
+		PLAYER_IMMORTAL_GROWTH_DATA Empty = {};
+		return memcmp(&Growth, &Empty, sizeof(Empty)) == 0;
+	}
+	return State.Enabled && State.Level <= 35 && Growth.Version == 1 && !Growth.Reserved &&
+		Growth.Seed > 0 && Growth.Seed < 2147483647 && Growth.OwnerClass <= 2 &&
+		Growth.FinishLevel >= 5 && Growth.FinishLevel <= 35;
+}
+
 BOOL KPlayer::SetImmortalPetState(const PLAYER_IMMORTAL_PET_DATA& State)
 {
 	if (!m_Pet.Type || !IsValidImmortalPetState(State))
@@ -7508,6 +7520,9 @@ void KPlayer::SyncPetState()
 	m_bPetStateDirty = TRUE;
 	if (!g_pServer || m_nIndex <= 0 || m_nIndex >= MAX_NPC)
 		return;
+	// 宠物事务提交后即重算仙兽四属性与派生数值，不能只更新客户端显示。
+	UpdataCurData();
+	SetNpcPhysicsDamage();
 	for (int i = 1; i < MAX_PLAYER; i++)
 	{
 		if (Player[i].m_nNetConnectIdx < 0 || !Player[i].m_bFinishLoading ||
@@ -7520,6 +7535,8 @@ void KPlayer::SyncPetState()
 			continue;
 		SendPetSyncData(Player[i].m_nNetConnectIdx, TRUE);
 	}
+	// 先由DB/8替换仙兽属性，再同步权威血蓝上限，避免客户端派生值二次累加。
+	SendCurNormalSyncData();
 	m_ulLastSaveTime = 0;
 }
 

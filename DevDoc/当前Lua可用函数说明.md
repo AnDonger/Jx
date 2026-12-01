@@ -1,4 +1,4 @@
-# 当前 Lua 可用函数说明（Lua函数表）
+﻿# 当前 Lua 可用函数说明（Lua函数表）
 
 ## 2026-11-26 怪物死亡回调数值接口修复（已部署）
 
@@ -119,11 +119,15 @@ PlayerIndex = original
 
 ### `GetImmortalPetInfo`
 
-`GetImmortalPetInfo()`：返回当前仙兽状态表；未成仙返回nil。字段为Talent（0普通、1优秀、2极品）、Rebirth（0～255）、Level、Exp、NextExp、Strength、Dexterity、Constitution、Intellect、MaxRebirth（当前255）。纯查询，不收费、不创建仙兽；NPC及玩家事件作用域可用。示例：`local pet = GetImmortalPetInfo(); if pet then Msg2Player(format("仙兽等级%d", pet.Level)) end`。读取的是当前真实累计属性，不是模板成长值。
+`GetImmortalPetInfo()`返回当前仙兽表，未成仙为nil。原字段Talent、Rebirth、Level、Exp、NextExp、Strength、Dexterity、Constitution、Intellect、MaxRebirth保持。2026-12-01新增GrowthVersion（0旧轮次、1随机曲线）、GrowthSeed、GrowthFinishLevel、GrowthClass（0甲、1道、2异）。版本0其余三项必须为0；版本1种子1..2147483646、完成等级5..35、职业0..2。均为服务器持久状态，重登不随机。
 
 ### `SetImmortalPetInfo`
 
-`SetImmortalPetInfo(talent, rebirth, level, exp, nextExp, strength, dexterity, constitution, intellect)`：九个参数必须是整数；talent为0～2、rebirth为0～255，level为有效正整数，其余不得为负并受底层整数范围校验。写当前已存在宠物的完整仙兽状态，成功返回1，参数或状态非法、事务外调用均报错。NPC／物品事务及服务器玩家事件事务允许；不暴露给客户端任意指定状态。资质概率、材料、35级上限、每级经验和成长分配由对应Lua核对，不能把底层整数校验当业务授权。成功同步完整仙兽状态、重算主人属性并纳入C++存档；脚本失败恢复本次宠物、货币、材料、任务和Buff。示例（只在已校验业务事务内）：`SetImmortalPetInfo(0, 0, 1, 0, 1000, 0, 0, 0, 0)`。提资应读取并保留其余已有字段，不能用初始化示例覆盖累计培养进度。
+`SetImmortalPetInfo(talent, rebirth, level, exp, nextExp, strength, dexterity, constitution, intellect [, growthVersion, growthSeed, growthFinishLevel, growthClass])`：严格接受9或13个整数参数。九参数兼容原接口，保留当前成长记录；13参数将四项成长记录与仙兽当前状态原子写入。版本0要求种子/完成等级/职业全0；版本1要求已成仙、等级1..35以及上述范围。原九字段范围保持，四属性合计不得超过对应资质上限。成功返回1，非法或事务外调用报错并回滚本次宠物、曲线、材料、金钱、任务和Buff；同步及主人属性重算顺序保持。NPC及玩家事件作用域可用，客户端不能任意调用。
+
+业务Lua通过现有`\script\宠物技能.lua`中的`PetStartImmortalCurve(info)`创建新轮次，再`PetSaveImmortal(info)`提交；不要用固定初值替代随机轮次，也不要在提资或重登时重新抽种子。成长版本1提资按原种子/完成等级重算；旧版本0保留现有属性，下次重生才进入新规则。旧版初生1级全零记录保留原一次性初值补正兼容。
+
+`Resources/ServerConfig/ImmortalPet.ini`的`[Training] ExperienceBase`为N升N+1的经验乘数，正整数1..1000000，缺失/非法回退1000；当前用户指定10。宠物Tick/击杀时读取，旧经验不清零，降低阈值可连续升级。35级经验与下级阈值均为0。普通击杀100级及以上怪物给1点，修炼状态给10点，规则不变。
 
 ### 玩家事件字段和提交边界
 
@@ -199,7 +203,7 @@ PlayerIndex = original
 
 ### `ReadIniValue`
 
-`ReadIniValue("\\settings\\skill\\skillchaoscfg.ini", section, key [, default])`：只读Resources原settings下的INI值，返回字符串，读取失败或非法路径返回nil。必须以\settings\开头；拒绝冒号、正斜线和..，路径短于MAX_PATH，section/key最多127字节，default最多511字节。省略default为空字符串；不会执行脚本、创建文件或查询数据库。数值应由Lua再tonumber并校验范围。例：`tonumber(ReadIniValue("\\settings\\skill\\skillchaoscfg.ini", "main", "DongYueDaDiProb", "0"))`。
+`ReadIniValue("\\settings\\skill\\skillchaoscfg.ini", section, key [, default])`：只读Resources下settings或ServerConfig目录的INI值，返回字符串，读取失败或非法路径返回nil。必须以\settings\或\ServerConfig\开头；拒绝冒号、正斜线和..，路径短于MAX_PATH，section/key最多127字节，default最多511字节。省略default为空字符串；不会执行脚本、创建文件或查询数据库。数值应由Lua再tonumber并校验范围。例：`tonumber(ReadIniValue("\\settings\\skill\\skillchaoscfg.ini", "main", "DongYueDaDiProb", "0"))`。
 
 ### 服务器事件与限制
 
@@ -669,6 +673,7 @@ Include(path)
 - 参数：path：脚本文件路径；以 / 或反斜杠开头则基于 `g_GetRootPath` 的运行根目录，否则基于服务进程当前目录。该接口使用 `lua_dofile`，不会自动走 `g_SetResourcePath` 的资源查找。
 - 返回：无，不转交被载脚本返回值。
 - 限制／说明：直接执行文件并共享该脚本的全局环境；按原资源实际路径调用。当前 `Release/Server/script` 联接到有效 `Resources/script`；独立测试运行根也须建立指向隔离脚本目录的联接，不能误用正式资源。内部忽略 lua_dofile 返回码；不能把它当可返回成功标志的加载API。
+- 2026-12-01：NPC／道具事务的静态调用图会按源码顺序追踪顶层字面量 `Include("\\script\\...lua")` 的函数定义；导入函数内的接口仍受原作用域校验。限定script资源路径，禁止路径穿越、冒号或正斜杠，递归最多8层。动态Include和函数内Include不获此解析支持；不要以导入规避事务白名单。运行时Include的原文件加载与资源联接要求保持。
 - 实现：[`LuaIncludeFile`](F:/mxd/Jx/Sources/Core/Src/ScriptFuns.cpp:1995)。
 
 用法示例：
