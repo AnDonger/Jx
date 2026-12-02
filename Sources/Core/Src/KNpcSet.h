@@ -195,6 +195,7 @@ public:
 	BOOL CanSummon(int nOwner, const KSkill* pSkill, int nX, int nY);
 	int CreateSummon(int nOwner, const KSkill* pSkill, int nX, int nY);
 	void RemoveSummon(int nIndex);
+	void RemoveScriptSpawn(int nIndex);
 	void RemoveOwnedSummon(int nOwner);
 	void MoveOwnedSummon(int nOwner);
 	void CheckSummonDistance(int nOwner);

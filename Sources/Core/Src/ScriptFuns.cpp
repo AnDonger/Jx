@@ -2573,14 +2573,53 @@ int LuaTaskNote(Lua_State *L)
 	int nTask = 0, nStep = 0;
 	if (nPlayer <= 0 || nCount < 2 || nCount > 3 ||
 		!ReadScriptInteger(L, 1, 1, 65535, &nTask) ||
-		!ReadScriptInteger(L, 2, -1, 254, &nStep) ||
-		(nCount == 3 && Lua_GetValueType(L, 3) != LUA_TSTRING))
+		!ReadScriptInteger(L, 2, -1, 254, &nStep))
 		return RejectScriptTask(L, nPlayer);
-	const char* pszText = nCount == 3 ? Lua_ValueToString(L, 3) : "";
-	if (!pszText || (nCount == 3 && Lua_GetStrLen(L, 3) != strlen(pszText)))
-		return RejectScriptTask(L, nPlayer);
+	char Text[MAX_TASK_NOTE_TEXT] = {0};
+	int nLength = 0;
+	if (nCount == 3 && Lua_IsTable(L, 3))
+	{
+		int nArgs = Lua_GetN(L, 3);
+		if (nArgs < 1 || nArgs > 16) return RejectScriptTask(L, nPlayer);
+		for (int i = 1; i <= nArgs; i++)
+		{
+			Lua_RawGetI(L, 3, i);
+			int nType = Lua_GetValueType(L, -1);
+			if (nType == LUA_TNUMBER)
+			{
+				int nValue = 0;
+				if (!ReadScriptInteger(L, Lua_GetTopIndex(L), INT_MIN, INT_MAX, &nValue) || nLength + 5 >= sizeof(Text))
+					return RejectScriptTask(L, nPlayer);
+				Text[nLength++] = (char)0xff;
+				memcpy(Text + nLength, &nValue, sizeof(nValue));
+				nLength += sizeof(nValue);
+			}
+			else if (nType == LUA_TSTRING)
+			{
+				const char* pszValue = Lua_ValueToString(L, -1);
+				int nBytes = Lua_GetStrLen(L, -1);
+				if (nBytes <= 0 || nBytes > 127 || nLength + 1 + nBytes >= sizeof(Text) ||
+					!pszValue || strlen(pszValue) != nBytes)
+					return RejectScriptTask(L, nPlayer);
+				Text[nLength++] = (char)nBytes;
+				memcpy(Text + nLength, pszValue, nBytes);
+				nLength += nBytes;
+			}
+			else return RejectScriptTask(L, nPlayer);
+			Lua_SetTopIndex(L, Lua_GetTopIndex(L) - 1);
+		}
+	}
+	else if (nCount == 3)
+	{
+		if (Lua_GetValueType(L, 3) != LUA_TSTRING) return RejectScriptTask(L, nPlayer);
+		const char* pszText = Lua_ValueToString(L, 3);
+		nLength = Lua_GetStrLen(L, 3);
+		if (!pszText || nLength >= sizeof(Text) || strlen(pszText) != nLength)
+			return RejectScriptTask(L, nPlayer);
+		memcpy(Text, pszText, nLength);
+	}
 	KPlayerTask& Tasks = Player[nPlayer].m_cTask;
-	if (!Tasks.SetNote(nTask, nStep, pszText) || !Tasks.SendNote(nPlayer, nTask, nStep, pszText))
+	if (!Tasks.SetNote(nTask, nStep, Text, nLength) || !Tasks.SendNote(nPlayer, nTask, nStep, Text, nLength))
 	{
 		g_DebugLog("[Task] Rejected TaskNote: player=%d task=%d step=%d", nPlayer, nTask, nStep);
 		return RejectScriptTask(L, nPlayer);
@@ -2992,7 +3031,25 @@ int LuaIncludeFile(Lua_State * L)
 	
 	if (Lua_IsString(L,1))
 	{
-		const char * pFileName = lua_tostring(L,1);	
+		const char * pFileName = lua_tostring(L,1);
+#ifdef _SERVER
+		// Resource-root script imports must use the same effective resource loader.
+		if (!strnicmp(pFileName, "\\script\\", 8) && !strstr(pFileName, "..") && !strchr(pFileName, ':'))
+		{
+			BOOL bLoaded = FALSE;
+			{
+				KPakFile File;
+				if (File.Open(pFileName) && File.Size() > 0 && File.Size() <= 1024 * 1024)
+				{
+					std::string Text(File.Size(), '\0');
+					if (File.Read(&Text[0], (unsigned int)Text.size()) == Text.size())
+						bLoaded = lua_dobuffer(L, Text.c_str(), Text.size(), pFileName) == 0;
+				}
+			}
+			if (!bLoaded) lua_error(L, "Include failed to load effective resource script");
+			return 0;
+		}
+#endif
 		char lszCurrentDirectory[MAX_PATH];
 		int nLen = 0;
 		if (pFileName[0] != '\\' && pFileName[0] != '/')
@@ -3265,12 +3322,20 @@ BOOL g_CallPetEventScript(int nPlayer, DWORD dwScript, const char* pszFunction, 
 }
 
 
+struct KNpcDeathSpawn
+{
+	int TemplateId;
+	int Level;
+	int Seconds;
+};
+
 struct KNpcDeathContext
 {
 	int PlayerIndex;
 	int NpcIndex;
 	std::vector<int> Items;
 	std::vector<int> Members;
+	std::vector<KNpcDeathSpawn> Spawns;
 };
 extern CORE_API TLua_Funcs GameScriptFuns[];
 extern CORE_API int g_GetGameScriptFunNum();
@@ -3285,6 +3350,61 @@ static void AddDeathScriptMember(KNpcDeathContext& Context, int nPlayer)
 		if (Context.Members[i] == nPlayer)
 			return;
 	Context.Members.push_back(nPlayer);
+}
+
+// Read only the server-owned corpse associated with this callback.
+int LuaGetDeathNpcInfo(Lua_State* L)
+{
+	int nNpc = 0;
+	if (!g_NpcDeathContext || Lua_GetTopIndex(L) != 1 ||
+		!ReadScriptInteger(L, 1, 1, MAX_NPC - 1, &nNpc) ||
+		nNpc != g_NpcDeathContext->NpcIndex)
+	{
+		Lua_PushNil(L);
+		return 1;
+	}
+	KNpc& Target = Npc[nNpc];
+	int nX = 0, nY = 0;
+	Target.GetMpsPos(&nX, &nY);
+	Lua_NewTable(L);
+	int nTable = Lua_GetTopIndex(L);
+	SetScriptItemInteger(L, nTable, "TemplateId", Target.m_NpcSettingIdx);
+	SetScriptItemInteger(L, nTable, "Level", Target.m_Level);
+	SetScriptItemInteger(L, nTable, "MapId", SubWorld[Target.m_SubWorldIndex].m_SubWorldID);
+	SetScriptItemInteger(L, nTable, "X", nX);
+	SetScriptItemInteger(L, nTable, "Y", nY);
+	Lua_PushString(L, "Name");
+	Lua_PushString(L, Target.Name);
+	Lua_SetTable(L, nTable);
+	return 1;
+}
+
+// Stage one temporary hostile NPC; publish only after the death callback succeeds.
+int LuaQueueNpcAtDeath(Lua_State* L)
+{
+	int nNpc = 0, nTemplate = -1, nLevel = 0, nSeconds = 0;
+	BOOL bValid = g_NpcDeathContext && g_NpcDeathContext->Spawns.empty() &&
+		Lua_GetTopIndex(L) == 4 && ReadScriptInteger(L, 1, 1, MAX_NPC - 1, &nNpc) &&
+		nNpc == g_NpcDeathContext->NpcIndex &&
+		ReadScriptInteger(L, 3, 1, MAX_LEVEL, &nLevel) &&
+		ReadScriptInteger(L, 4, 1, 86400, &nSeconds);
+	if (bValid && Lua_IsNumber(L, 2))
+		bValid = ReadScriptInteger(L, 2, 0, g_NpcSetting.GetHeight() - 2, &nTemplate);
+	else if (bValid && Lua_IsString(L, 2))
+		nTemplate = g_NpcSetting.FindRow((char*)Lua_ValueToString(L, 2)) - 2;
+	else bValid = FALSE;
+	int nKind = -1;
+	bValid = bValid && nTemplate >= 0 && nTemplate + 2 <= g_NpcSetting.GetHeight() &&
+		g_NpcSetting.GetInteger(nTemplate + 2, "Kind", -1, &nKind) && nKind == kind_normal;
+	if (!bValid)
+	{
+		lua_error(L, "QueueNpcAtDeath requires a corpse callback and one valid normal NPC template");
+		return 0;
+	}
+	KNpcDeathSpawn Spawn = {nTemplate, nLevel, nSeconds};
+	g_NpcDeathContext->Spawns.push_back(Spawn);
+	Lua_PushNumber(L, 1);
+	return 1;
 }
 
 // 死亡回调独立于玩家正在使用的NPC/物品上下文，支持原脚本的组队任务分发。
@@ -3368,8 +3488,38 @@ BOOL g_CallNpcDeathScript(int nPlayer, int nNpc, const char* pszScript)
 			Objects.push_back(nObject);
 		}
 	}
+	int nSpawned = 0;
+	if (bSuccess && !Context.Spawns.empty())
+	{
+		const KNpcDeathSpawn& Spawn = Context.Spawns[0];
+		int nX = 0, nY = 0;
+		Npc[nNpc].GetMpsPos(&nX, &nY);
+		int nWorld = Npc[nNpc].m_SubWorldIndex;
+		// Stay close to the corpse, on terrain already loaded by the native map.
+		for (int radius = 0; radius <= 4 && !nSpawned; radius++)
+		{
+			for (int dx = -radius; dx <= radius && !nSpawned; dx++)
+			{
+				for (int dy = -radius; dy <= radius && !nSpawned; dy++)
+				{
+					if (abs(dx) != radius && abs(dy) != radius) continue;
+					int x = nX + dx * 32, y = nY + dy * 32;
+					if (SubWorld[nWorld].GetBarrier(x, y) != 0) continue;
+					nSpawned = NpcSet.Add(MAKELONG(Spawn.Level, Spawn.TemplateId), nWorld, x, y);
+				}
+			}
+		}
+		if (nSpawned > 0)
+		{
+			Npc[nSpawned].m_dwScriptSpawnEnd = (DWORD)time(NULL) + Spawn.Seconds;
+			g_DebugLog("[NpcDeathLua] spawned npc=%lu template=%d level=%d source=%lu", Npc[nSpawned].m_dwID,
+				Spawn.TemplateId, Spawn.Level, Npc[nNpc].m_dwID);
+		}
+		else bSuccess = FALSE;
+	}
 	if (!bSuccess)
 	{
+		if (nSpawned > 0) NpcSet.RemoveScriptSpawn(nSpawned);
 		printf("[NpcDeathLua] Failed role=%s player=%d npc=%lu template=%d script=%s members=%d items=%d\n",
 			Player[nPlayer].m_PlayerName, nPlayer, Npc[nNpc].m_dwID, Npc[nNpc].m_NpcSettingIdx,
 			pszScript, (int)Context.Members.size(), (int)Context.Items.size());
@@ -8471,6 +8621,8 @@ TLua_Funcs GameScriptFuns[] =
 	{"IsCaptain",		LuaIsLeader},		//IsCaptain()是否为队长
 	{"GetHardNpcAttrib", LuaGetHardNpcAttrib},
 	{"GetNpcLevel", LuaGetNpcLevel},
+	{"GetDeathNpcInfo", LuaGetDeathNpcInfo},
+	{"QueueNpcAtDeath", LuaQueueNpcAtDeath},
 	{"ThrowItem", LuaThrowItem},
 	{"GetTeamMember", LuaGetTeamMember},
 	{"GetTeam",			LuaGetTeamId},		//GetTeam()返回玩家队伍ID

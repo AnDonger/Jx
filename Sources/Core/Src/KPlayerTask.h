@@ -43,6 +43,7 @@ struct KTaskNote
 	int		TaskId;
 	int		Step;
 	char	Text[MAX_TASK_NOTE_TEXT];
+	int		TextLength;
 };
 
 class KPlayerTask
@@ -52,8 +53,8 @@ public:
 	int			nClear[MAX_TEMP_TASK];				// 用于记录任务过程中的中间步骤的完成情况，不保存到数据库，玩家下线后次数据清空
 #ifdef _SERVER
 	KTaskNote	m_Notes[MAX_TASK_NOTE];
-	BOOL		SetNote(int nTaskId, int nStep, const char *pszText);
-	BOOL		SendNote(int nPlayer, int nTaskId, int nStep, const char *pszText);
+	BOOL		SetNote(int nTaskId, int nStep, const char *pszText, int nTextLength = -1);
+	BOOL		SendNote(int nPlayer, int nTaskId, int nStep, const char *pszText, int nTextLength = -1);
 	BOOL		SyncNotes(int nPlayer);
 	BOOL		LoadNotes(const BYTE *pBuffer, DWORD dwLength);
 	int			SaveNotes(BYTE *pBuffer, DWORD dwCapacity);

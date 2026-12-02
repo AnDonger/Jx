@@ -121,9 +121,10 @@ static BOOL CheckTaskNote(int nTaskId, int nStep)
 	return TaskInfo.GetString(szSection, szKey, "", szValue, sizeof(szValue)) && szValue[0];
 }
 
-BOOL KPlayerTask::SetNote(int nTaskId, int nStep, const char *pszText)
+BOOL KPlayerTask::SetNote(int nTaskId, int nStep, const char *pszText, int nTextLength)
 {
-	if (!pszText || strlen(pszText) >= MAX_TASK_NOTE_TEXT || !CheckTaskNote(nTaskId, nStep))
+	if (nTextLength < 0 && pszText) nTextLength = (int)strlen(pszText);
+	if (!pszText || nTextLength < 0 || nTextLength >= MAX_TASK_NOTE_TEXT || !CheckTaskNote(nTaskId, nStep))
 		return FALSE;
 	int nFree = -1;
 	for (int i = 0; i < MAX_TASK_NOTE; i++)
@@ -146,15 +147,17 @@ BOOL KPlayerTask::SetNote(int nTaskId, int nStep, const char *pszText)
 	{
 		m_Notes[nFree].TaskId = nTaskId;
 		m_Notes[nFree].Step = nStep;
-		strcpy(m_Notes[nFree].Text, pszText);
+		memcpy(m_Notes[nFree].Text, pszText, nTextLength);
+		m_Notes[nFree].TextLength = nTextLength;
 	}
 	return TRUE;
 }
 
-BOOL KPlayerTask::SendNote(int nPlayer, int nTaskId, int nStep, const char *pszText)
+BOOL KPlayerTask::SendNote(int nPlayer, int nTaskId, int nStep, const char *pszText, int nTextLength)
 {
-	if (nPlayer <= 0 || nPlayer >= MAX_PLAYER || !pszText ||
-		strlen(pszText) >= MAX_TASK_NOTE_TEXT || !CheckTaskNote(nTaskId, nStep))
+	if (nTextLength < 0 && pszText) nTextLength = (int)strlen(pszText);
+	if (nPlayer <= 0 || nPlayer >= MAX_PLAYER || !pszText || nTextLength < 0 ||
+		nTextLength >= MAX_TASK_NOTE_TEXT || !CheckTaskNote(nTaskId, nStep))
 		return FALSE;
 	PLAYER_SCRIPTACTION_SYNC Info;
 	ZeroMemory(&Info, sizeof(Info));
@@ -164,8 +167,8 @@ BOOL KPlayerTask::SendNote(int nPlayer, int nTaskId, int nStep, const char *pszT
 	Info.m_nParam = nTaskId;
 	BOOL bRemove = nStep < 0 || (nStep == 1 && (nTaskId == 3 || nTaskId == 9 || nTaskId == 15));
 	Info.m_bParam1 = bRemove ? 255 : (BYTE)nStep;
-	Info.m_nBufferLen = strlen(pszText) + 1;
-	memcpy(Info.m_pContent, pszText, Info.m_nBufferLen);
+	Info.m_nBufferLen = nTextLength + 1;
+	memcpy(Info.m_pContent, pszText, nTextLength);
 	Player[nPlayer].DoScriptAction(&Info);
 	return TRUE;
 }
@@ -174,7 +177,7 @@ BOOL KPlayerTask::SyncNotes(int nPlayer)
 {
 	for (int i = 0; i < MAX_TASK_NOTE; i++)
 	{
-		if (m_Notes[i].TaskId && !SendNote(nPlayer, m_Notes[i].TaskId, m_Notes[i].Step, m_Notes[i].Text))
+		if (m_Notes[i].TaskId && !SendNote(nPlayer, m_Notes[i].TaskId, m_Notes[i].Step, m_Notes[i].Text, m_Notes[i].TextLength))
 			return FALSE;
 	}
 	return TRUE;
@@ -193,13 +196,13 @@ int KPlayerTask::SaveNotes(BYTE *pBuffer, DWORD dwCapacity)
 		if (!m_Notes[i].TaskId)
 			continue;
 		dwCount++;
-		dwSize += 3 * sizeof(DWORD) + strlen(m_Notes[i].Text) + 1;
+		dwSize += 3 * sizeof(DWORD) + m_Notes[i].TextLength + 1;
 	}
 	if (!dwCount)
 		return 0;
 	if (!pBuffer || dwSize > dwCapacity)
 		return -1;
-	DWORD Header[3] = {TASK_NOTE_MAGIC, 1, dwCount};
+	DWORD Header[3] = {TASK_NOTE_MAGIC, 2, dwCount};
 	memcpy(pBuffer, Header, sizeof(Header));
 	BYTE *pOut = pBuffer + sizeof(Header);
 	for (int i = 0; i < MAX_TASK_NOTE; i++)
@@ -207,7 +210,7 @@ int KPlayerTask::SaveNotes(BYTE *pBuffer, DWORD dwCapacity)
 		if (!m_Notes[i].TaskId)
 			continue;
 		DWORD Record[3] = {(DWORD)m_Notes[i].TaskId, (DWORD)m_Notes[i].Step,
-			(DWORD)strlen(m_Notes[i].Text) + 1};
+			(DWORD)m_Notes[i].TextLength + 1};
 		memcpy(pOut, Record, sizeof(Record));
 		pOut += sizeof(Record);
 		memcpy(pOut, m_Notes[i].Text, Record[2]);
@@ -227,7 +230,7 @@ BOOL KPlayerTask::LoadNotes(const BYTE *pBuffer, DWORD dwLength)
 		return FALSE;
 	DWORD Header[3];
 	memcpy(Header, pBuffer, sizeof(Header));
-	if (Header[0] != TASK_NOTE_MAGIC || Header[1] != 1 || Header[2] > MAX_TASK_NOTE)
+	if (Header[0] != TASK_NOTE_MAGIC || (Header[1] != 1 && Header[1] != 2) || Header[2] > MAX_TASK_NOTE)
 		return FALSE;
 	KTaskNote Notes[MAX_TASK_NOTE];
 	ZeroMemory(Notes, sizeof(Notes));
@@ -241,7 +244,7 @@ BOOL KPlayerTask::LoadNotes(const BYTE *pBuffer, DWORD dwLength)
 		memcpy(Record, pIn, sizeof(Record));
 		pIn += sizeof(Record);
 		if (!Record[2] || Record[2] > MAX_TASK_NOTE_TEXT || pEnd - pIn < Record[2] ||
-			pIn[Record[2] - 1] != 0 || strlen((const char*)pIn) + 1 != Record[2] ||
+			pIn[Record[2] - 1] != 0 || (Header[1] == 1 && strlen((const char*)pIn) + 1 != Record[2]) ||
 			!CheckTaskNote(Record[0], Record[1]))
 			return FALSE;
 		for (DWORD j = 0; j < i; j++)
@@ -251,6 +254,7 @@ BOOL KPlayerTask::LoadNotes(const BYTE *pBuffer, DWORD dwLength)
 		}
 		Notes[i].TaskId = Record[0];
 		Notes[i].Step = Record[1];
+		Notes[i].TextLength = Record[2] - 1;
 		memcpy(Notes[i].Text, pIn, Record[2]);
 		pIn += Record[2];
 	}

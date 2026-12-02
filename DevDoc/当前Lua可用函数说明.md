@@ -670,10 +670,10 @@ local version = GetGameVersion()
 Include(path)
 ```
 
-- 参数：path：脚本文件路径；以 / 或反斜杠开头则基于 `g_GetRootPath` 的运行根目录，否则基于服务进程当前目录。该接口使用 `lua_dofile`，不会自动走 `g_SetResourcePath` 的资源查找。
+- 参数：path：脚本文件路径。2026-12-02起，服务端原生`\script\...`绝对资源路径（无`..`和冒号）统一通过KPakFile有效资源加载，与主脚本的Resources／PAK查找优先级一致；最大1MiB。其他旧路径保持原有lua_dofile和运行目录行为。
 - 返回：无，不转交被载脚本返回值。
-- 限制／说明：直接执行文件并共享该脚本的全局环境；按原资源实际路径调用。当前 `Release/Server/script` 联接到有效 `Resources/script`；独立测试运行根也须建立指向隔离脚本目录的联接，不能误用正式资源。内部忽略 lua_dofile 返回码；不能把它当可返回成功标志的加载API。
-- 2026-12-01：NPC／道具事务的静态调用图会按源码顺序追踪顶层字面量 `Include("\\script\\...lua")` 的函数定义；导入函数内的接口仍受原作用域校验。限定script资源路径，禁止路径穿越、冒号或正斜杠，递归最多8层。动态Include和函数内Include不获此解析支持；不要以导入规避事务白名单。运行时Include的原文件加载与资源联接要求保持。
+- 限制／说明：在同一Lua环境执行、共享函数和全局变量，不转交返回值。服务端上述script资源路径读取或执行失败会抛错，中断主脚本；其他旧路径仍忽略lua_dofile返回码。测试用g_SetResourcePath指定有效／隔离资源根；不要依赖Release/Server/script目录联接。Include仅用于脚本加载阶段，怪物死亡受限回调内不可动态导入。
+- 2026-12-01：NPC／道具事务的静态调用图会按源码顺序追踪顶层字面量 `Include("\\script\\...lua")` 的函数定义；导入函数内的接口仍受原作用域校验。限定script资源路径，禁止路径穿越、冒号或正斜杠，递归最多8层。动态Include和函数内Include不获此解析支持；不要以导入规避事务白名单。2026-12-02运行时script绝对资源导入改为KPakFile；静态调用图范围、深度与权限校验不变。
 - 实现：[`LuaIncludeFile`](F:/mxd/Jx/Sources/Core/Src/ScriptFuns.cpp:1995)。
 
 用法示例：
@@ -1424,17 +1424,19 @@ SetTaskTemp(3, 1)
 
 ### `TaskNote`
 
-`TaskNote(taskId, step [, text])`：更新任务日志，并使用原任务日志协议同步客户端。
+`TaskNote(taskId, step [, textOrArgs])`：更新任务日志，并使用原任务日志协议同步客户端。
 
-- 参数：恰好2或3个参数。taskId为1～65535整数，须有有效 `settings/taskinfo.tbl` 的 `Task_ID` 标题；step为-1～254整数，非负步骤须有非空 `Step_n`；可选text必须是无嵌入NUL的字符串，GBK字节长度小于128，省略为空串。
+- 参数：恰好2或3个参数。taskId为1～65535整数，须有有效 `settings/taskinfo.tbl` 的 `Task_ID` 标题；step为-1～254整数，非负步骤须有非空 `Step_n`；第三参数保留原无嵌入NUL、GBK字节长度小于128的字符串形式；2026-12-02另支持1～16项连续数组，按Step_n／St_n中的占位符顺序提供整数或非空字符串，省略为空串。数组整数为有符号32位且必须为整数；字符串1～127字节、无NUL；编码合计小于128字节，越界时报错。
 - 返回：成功1；任务／步骤不存在、日志满64项、文本非法或其他失败时报错并标记当前事务失败，材料、费用、任务值及待发经验一起回滚。
 - 删除：step=-1删除；保留原仓库任务3／9／15在step=1删除的特殊规则；其他任务的最终步骤仍显示，完成清理由对应Lua明确执行。
-- 同步／存档：事务内日志消息延迟到成功提交，失败不会把新步骤发给客户端；持久日志沿现有C++存档保存。任务表首次使用后缓存，表变更需重启服务端。
+- 数组编码：`%d`使用0xFF＋小端int32，`%s`使用单字节长度＋GBK原字节。当前Release/Client/Game.unpacked.exe的0x4E69E0已由后台GUI IDA静态核实；此为客户端格式解释器证据，画面仍须实测。数组项数和类型应与资源占位符对应，不能把含二进制NUL的内容当普通字符串传入。
+- 同步／存档：事务内日志消息延迟到成功提交，失败不会把新步骤发给客户端；持久日志沿现有C++存档保存。任务表首次使用后缓存，表变更需重启服务端。日志保存改为长度明确的版本2，兼容读取旧版本1；同步与保存不再用strlen截断二进制数字。原两参数／字符串调用保持原字节。
 - 作用域：NPC与已有怪物死亡任务回调；未加入道具脚本白名单。
 
 ```lua
 SetTask(3, 1)
 TaskNote(27, 0)
+TaskNote(67, 2, {GetTask(2036), GetTask(2037)})
 -- 明确完成时：TaskNote(27, -1)
 ```
 
@@ -7286,3 +7288,26 @@ assert(ActivatePlayerSkills(1,20) == 1)
 纯标记IB状态的显式时长上限同图形变体放宽到365天，仅为参数及存档校验上限。省略时长仍用原表，非叠加模板依旧不能叠加；本轮封神之愿由可信Lua显式发30天，不把365天当默认发放值。物品、状态和成长计划失败时同次回滚。
 
 实现：`ScriptFuns.cpp`、`KSortScript.cpp`、`KPlayer.cpp`、`KPlayerDBFuns.cpp`、`KSkillList.cpp`、`KSkillManager.cpp`。验证状态详见`2026-12-02-转生封神与姜子牙交互.md`；真实客户端画面需用户验收。
+
+## 2026-12-02 怪物死亡事务生成接口
+
+以下两项已注册GameScriptFuns并加入怪物死亡回调白名单。只在原生`g_CallNpcDeathScript`当前尸体回调中生效；不是任意NPC对话或道具可调用的刷怪接口。保留任务、物品和组队原事务边界。
+
+### `GetDeathNpcInfo`
+
+`GetDeathNpcInfo(npcindex)`：一个原生NPC数组下标，必须等于当前死亡上下文的尸体。返回`{TemplateId,Name,Level,MapId,X,Y}`；无上下文、参数非法、不是本次尸体时返回nil。TemplateId为零起始原npc模板ID，Name为当前怪名，MapId为原地图ID，X/Y为MPS坐标（不是脚本格坐标）。只读，不改变归属或共享规则。
+
+### `QueueNpcAtDeath`
+
+`QueueNpcAtDeath(npcindex, templateNameOrId, level, seconds)`：恰好四个参数。尸体限制同上；模板必须是有效原`npcs.txt`的`kind_normal`名称或零起始ID，不存在时抛错，绝不回退为模板0。等级为1～MAX_LEVEL整数，seconds为1～86400整数；同次死亡最多排一只，重复或非法参数抛错，整次死亡事务回滚。
+
+成功返回1仅表示排队。所有Lua和地面物品成功后，才在尸体原MPS附近0～4圈、每格32MPS、原生无障碍区域生成，沿用NpcSet.Add和原模板模型／技能／掉落。找不到落点或分配失败则撤回本次地面物品、物品实例和任务进度；消息在成功提交后才发布。临时怪不写原放置点，不作为蓝怪随机点，不固定复活；超时直接移除不计击杀，正常死亡经过原掉落／死亡Lua后移除，完整释放地图链表、占位引用并广播离场。临时怪不持久保存，重启后可按任务再引出。
+
+```lua
+local dead = GetDeathNpcInfo(npcindex)
+if dead ~= nil then
+    assert(QueueNpcAtDeath(npcindex, "魔化雪妖", 15, 1800) == 1)
+end
+```
+
+实现：`ScriptFuns.cpp`、`KSortScript.cpp`、`KNpc.h/.cpp`、`KNpcSet.h/.cpp`。每日次数、材料、概率和模板选择属于现有NPC／死亡Lua业务；底层没有昆仑任务专用分支。当前任务采用20%是用户确认值，不是原资源已知概率。

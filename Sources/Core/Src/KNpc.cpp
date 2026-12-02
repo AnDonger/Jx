@@ -133,6 +133,7 @@ void KNpc::Init()
 	m_dwStateSkillRevision = 0;
 	m_dwLastSkillTargetSync = 0;
 	ResetPlayerMovement();
+	m_dwScriptSpawnEnd = 0;
 	m_nHardNpcAttrib = -1;
 	m_bHardNpcSpawn = FALSE;
 	m_szDeathScript[0] = 0;
@@ -476,6 +477,11 @@ void KNpc::Activate()
 //	m_bActivateFlag = TRUE;
 
 #ifdef _SERVER
+	if (m_dwScriptSpawnEnd && (DWORD)time(NULL) >= m_dwScriptSpawnEnd && m_Doing != do_death)
+	{
+		NpcSet.RemoveScriptSpawn(m_Index);
+		return;
+	}
 	if (m_nMorphType >= 0 && GetMorphType() < 0)
 		PolyMorph(-1, TRUE, 0, -1, 0);
 #endif
@@ -1291,6 +1297,11 @@ void KNpc::OnDeath()
 		// ÖØÉúµã
 
 #ifdef _SERVER
+		if (m_dwScriptSpawnEnd)
+		{
+			NpcSet.RemoveScriptSpawn(m_Index);
+			return;
+		}
 		if (m_Kind == kind_summon)
 		{
 			NpcSet.RemoveSummon(m_Index);

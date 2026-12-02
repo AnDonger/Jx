@@ -1416,6 +1416,19 @@ int KNpcSet::CreateSummon(int nOwner, const KSkill* pSkill, int nX, int nY)
 	return nIndex;
 }
 
+void KNpcSet::RemoveScriptSpawn(int nIndex)
+{
+	if (nIndex <= 0 || nIndex >= MAX_NPC || Npc[nIndex].m_Index != nIndex || !Npc[nIndex].m_dwScriptSpawnEnd)
+		return;
+	KNpc& Spawn = Npc[nIndex];
+	if (Spawn.m_SubWorldIndex >= 0 && Spawn.m_RegionIndex >= 0)
+	{
+		SubWorld[Spawn.m_SubWorldIndex].m_Region[Spawn.m_RegionIndex].RemoveNpc(nIndex);
+		SubWorld[Spawn.m_SubWorldIndex].m_Region[Spawn.m_RegionIndex].DecRef(Spawn.m_MapX, Spawn.m_MapY, obj_npc);
+	}
+	Remove(nIndex);
+}
+
 void KNpcSet::RemoveSummon(int nIndex)
 {
 	if (nIndex <= 0 || nIndex >= MAX_NPC || Npc[nIndex].m_Kind != kind_summon)

@@ -202,6 +202,7 @@ class KNpc
 public:
 
 #ifdef _SERVER
+	DWORD m_dwScriptSpawnEnd; // Nonzero: temporary Lua spawn, no natural respawn.
 	int m_nSummonOwner;
 	DWORD m_dwSummonOwner;
 	int m_nSummonSkill;

@@ -285,6 +285,7 @@ BOOL g_IsNpcDeathScriptFunctionAllowed(const char* pszFunction)
 {
 	static const char* Names[] =
 	{
+		"GetDeathNpcInfo", "QueueNpcAtDeath", "HaveIBBuff", "GetRebirthCount", "GetYMD",
 		"GetHardNpcAttrib", "GetNpcLevel", "ThrowItem", "GetTeam", "GetTeamSize", "GetTeamMember",
 		"GetItemCount", "HaveEventItem", "GetTask", "SetTask", "GetTaskTemp", "SetTaskTemp", "GetTaskByte", "SetTaskByte",
 		"GetBit", "SetBit", "GetByte", "SetByte",
