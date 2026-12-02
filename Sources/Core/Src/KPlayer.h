@@ -248,6 +248,7 @@ public:
 	int				m_nSendMoveFrames;			// 用于控制客户端向服务器发送移动(走或跑)协议的频率，使之不能发送大量的移动协议，减小带宽压力
 #endif
 
+	int				m_nRebirthCount; // SPG1 v12; independent of immortal pet rebirth.
 	KIndexNode		m_Node;
 	GUID			m_Guid;
 	BOOL			m_bExchangeServer;
@@ -496,6 +497,10 @@ public:
 	BOOL			SendCurPlayerSyncData(); // Login initialization only: resets client inventory.
 	BOOL			SyncReputation();
 	BOOL			SyncMaximumWeight();
+	int			GetEquippedItemCount() const;
+	void			ApplyRebirth(int nRetainPercent, int nInnateSkill);
+	void			SyncRebirthAttributes(int nOldLifeMax, int nOldManaMax);
+	int			GetPetAttributePercent();
 	BOOL			SendSyncData(int &nStep, unsigned int &nParam);	// 发送同步数据
 	BOOL			SendSyncData_Skill();					// 发送同步数据 - 技能
 	void SyncEquipmentAttributes();

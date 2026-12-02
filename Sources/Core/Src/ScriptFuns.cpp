@@ -261,6 +261,11 @@ struct KNpcScriptExchange
 	int TeleportFight;
 	int TeleportRevival;
 	int TeleportLoginType;
+	int RebirthPercent;
+	int InnateSkill;
+	int TargetLevel;
+	int SkillUpgrade;
+	std::vector<int> SkillsToActivate;
 };
 
 static KNpcScriptExchange *g_NpcScriptExchange[MAX_PLAYER] = {NULL};
@@ -332,6 +337,10 @@ KNpcScriptTransaction::KNpcScriptTransaction(int nPlayer)
 	pState->MorphItemEndTime = 0;
 	pState->Depth = 1;
 	pState->Experience = 0;
+	pState->RebirthPercent = 0;
+	pState->InnateSkill = 0;
+	pState->TargetLevel = 0;
+	pState->SkillUpgrade = 0;
 	pState->Failed = FALSE;
 	pState->HasTeleport = FALSE;
 	pState->TeleportConsumeItem = TRUE;
@@ -414,6 +423,11 @@ KNpcScriptTransaction::~KNpcScriptTransaction()
 		return;
 	g_NpcScriptExchange[m_nPlayer] = NULL;
 	KPlayer& Role = Player[m_nPlayer];
+	if (!pState->Failed && pState->RebirthPercent &&
+		(pState->HasMorph || !pState->HasTeleport || Role.GetEquippedItemCount() ||
+		!Role.IsPetPromote() || Role.m_nRebirthCount >= 127 ||
+		!Npc[Role.m_nIndex].m_SkillList.FindSame(pState->InnateSkill)))
+		pState->Failed = TRUE;
 	if (!pState->Failed && pState->HasTeleport)
 	{
 		// 同步游戏线程中重检全部条件，再扣确切实例；未加载地图不能跨服半提交。
@@ -540,6 +554,43 @@ KNpcScriptTransaction::~KNpcScriptTransaction()
 	}
 	else
 	{
+		// Plans cannot publish partial levels/skills on a later Lua error or failed teleport.
+		if (pState->RebirthPercent)
+			Role.ApplyRebirth(pState->RebirthPercent, pState->InnateSkill);
+		KSkillList& PlannedSkills = Npc[Role.m_nIndex].m_SkillList;
+		for (size_t i = 0; i < pState->SkillsToActivate.size(); i++)
+		{
+			int nIndex = pState->SkillsToActivate[i];
+			PlannedSkills.m_Skills[nIndex].SkillStatus = 3;
+		}
+		if (pState->SkillUpgrade)
+		{
+			int nIndex = PlannedSkills.FindSame(pState->SkillUpgrade);
+			NPCSKILL& Skill = PlannedSkills.m_Skills[nIndex];
+			Skill.SkillLevel = Skill.SkillStatus == 3 ? Skill.SkillLevel + 1 : 1;
+			Skill.SkillStatus = 3;
+			Skill.CurrentSkillLevel = Skill.SkillLevel;
+			const PLAYER_SKILL_RULE* pRule = g_SkillManager.GetPlayerRule(Skill.SkillId);
+			Skill.TotalExp = max(Skill.TotalExp, pRule->LevelExp[Skill.SkillLevel - 1]);
+			PlannedSkills.SyncPlayerSkill(nIndex);
+		}
+		if (!pState->SkillsToActivate.empty() || pState->SkillUpgrade)
+		{
+			PlannedSkills.RefreshPlayerSkillLevels();
+			for (size_t i = 0; i < pState->SkillsToActivate.size(); i++)
+				PlannedSkills.SyncPlayerSkill(pState->SkillsToActivate[i]);
+			Role.SendImmortalPetData(Role.m_nNetConnectIdx, TRUE);
+			Role.SyncMaximumWeight();
+			Role.SendCurNormalSyncData();
+			Role.m_ulLastSaveTime = 0;
+		}
+		while (pState->TargetLevel > Npc[Role.m_nIndex].m_Level)
+			Role.LevelUp();
+		if (pState->TargetLevel)
+		{
+			Role.m_nExp = 0;
+			Role.m_ulLastSaveTime = 0;
+		}
 		// 孔位/绑定只在事务成功后重建客户端真实物品；失败已由完整物品快照恢复。
 		for (size_t i = 0; i < pState->Items.size(); i++)
 		{
@@ -3449,6 +3500,161 @@ static KPlayer* GetScriptPetPlayer(Lua_State* L, BOOL bWrite)
 		return NULL;
 	}
 	return &Player[nPlayer];
+}
+
+// Character progression plans are validated here and applied only after transaction commit.
+static BOOL CanPlanPlayerProgress(KPlayer* pPlayer, KNpcScriptExchange* pState)
+{
+	return pPlayer && pState && !pState->Failed && !pState->HasMorph &&
+		!pState->RebirthPercent && !pState->TargetLevel && !pState->SkillUpgrade &&
+		pState->SkillsToActivate.empty() && pPlayer->m_bFinishLoading &&
+		!pPlayer->m_bExchangeServer && !pPlayer->CheckTrading() &&
+		pPlayer->m_nIndex > 0 && pPlayer->m_nIndex < MAX_NPC &&
+		Npc[pPlayer->m_nIndex].m_CurrentLife > 0;
+}
+
+int LuaGetRebirthCount(Lua_State* L)
+{
+	KPlayer* pPlayer = GetScriptPetPlayer(L, FALSE);
+	Lua_PushNumber(L, pPlayer ? pPlayer->m_nRebirthCount : 0);
+	return 1;
+}
+
+int LuaGetEquippedItemCount(Lua_State* L)
+{
+	KPlayer* pPlayer = GetScriptPetPlayer(L, FALSE);
+	Lua_PushNumber(L, pPlayer ? pPlayer->GetEquippedItemCount() : -1);
+	return 1;
+}
+
+int LuaQueuePlayerRebirth(Lua_State* L)
+{
+	KPlayer* pPlayer = GetScriptPetPlayer(L, TRUE);
+	int nPlayer = pPlayer ? pPlayer->GetPlayerIndex() : 0;
+	KNpcScriptExchange* pState = nPlayer ? g_NpcScriptExchange[nPlayer] : NULL;
+	int nPercent = 0, nSkill = 0;
+	BOOL bValid = CanPlanPlayerProgress(pPlayer, pState) && pState->HasTeleport &&
+		!pState->TeleportItemID && !pState->ConsumedUseItem && Lua_GetTopIndex(L) == 2 &&
+		ReadScriptInteger(L, 1, 1, 100, &nPercent) && ReadScriptInteger(L, 2, 1, MAX_SKILL - 1, &nSkill);
+	const PLAYER_SKILL_RULE* pRule = bValid ? g_SkillManager.GetPlayerRule(nSkill) : NULL;
+	bValid = bValid && pPlayer->m_nRebirthCount < 127 && !pPlayer->GetEquippedItemCount() &&
+		pPlayer->IsPetPromote() && pRule && pRule->NewBirthSkill &&
+		Npc[pPlayer->m_nIndex].m_SkillList.FindSame(nSkill) > 0;
+	if (!bValid)
+	{
+		RejectNpcScriptItem(L, nPlayer);
+	}
+	else
+	{
+		pState->RebirthPercent = nPercent;
+		pState->InnateSkill = nSkill;
+	}
+	Lua_PushNumber(L, bValid ? 1 : 0);
+	return 1;
+}
+
+static BOOL ReadInactiveSkillRange(Lua_State* L, int& nMinimum, int& nMaximum)
+{
+	return Lua_GetTopIndex(L) == 2 && ReadScriptInteger(L, 1, 1, MAX_LEVEL, &nMinimum) &&
+		ReadScriptInteger(L, 2, nMinimum, MAX_LEVEL, &nMaximum);
+}
+
+static void FindInactiveSkills(KPlayer* pPlayer, int nMinimum, int nMaximum, std::vector<int>& Indices)
+{
+	if (!pPlayer || !pPlayer->m_nRebirthCount)
+		return;
+	KSkillList& Skills = Npc[pPlayer->m_nIndex].m_SkillList;
+	for (int i = 1; i < MAX_NPCSKILL; i++)
+	{
+		const NPCSKILL& Skill = Skills.m_Skills[i];
+		const PLAYER_SKILL_RULE* Rule = g_SkillManager.GetPlayerRule(Skill.SkillId);
+		if (Rule && !Rule->BaseSkill && !Rule->NewBirthSkill && Skill.SkillStatus == 4 &&
+			Skill.SkillLevel > 0 && Rule->PlayerLevel >= nMinimum && Rule->PlayerLevel <= nMaximum)
+			Indices.push_back(i);
+	}
+}
+
+int LuaCountInactivePlayerSkills(Lua_State* L)
+{
+	KPlayer* pPlayer = GetScriptPetPlayer(L, FALSE);
+	int nMinimum = 0, nMaximum = 0;
+	std::vector<int> Indices;
+	if (ReadInactiveSkillRange(L, nMinimum, nMaximum))
+		FindInactiveSkills(pPlayer, nMinimum, nMaximum, Indices);
+	Lua_PushNumber(L, (int)Indices.size());
+	return 1;
+}
+
+int LuaActivatePlayerSkills(Lua_State* L)
+{
+	KPlayer* pPlayer = GetScriptPetPlayer(L, TRUE);
+	int nPlayer = pPlayer ? pPlayer->GetPlayerIndex() : 0;
+	KNpcScriptExchange* pState = nPlayer ? g_NpcScriptExchange[nPlayer] : NULL;
+	int nMinimum = 0, nMaximum = 0;
+	std::vector<int> Indices;
+	BOOL bValid = CanPlanPlayerProgress(pPlayer, pState) && !pState->HasTeleport && ReadInactiveSkillRange(L, nMinimum, nMaximum);
+	if (bValid)
+		FindInactiveSkills(pPlayer, nMinimum, nMaximum, Indices);
+	bValid = bValid && !Indices.empty();
+	if (!bValid)
+	{
+		RejectNpcScriptItem(L, nPlayer);
+	}
+	else
+	{
+		pState->SkillsToActivate = Indices;
+	}
+	Lua_PushNumber(L, bValid ? 1 : 0);
+	return 1;
+}
+
+int LuaUpgradeRebirthSkill(Lua_State* L)
+{
+	KPlayer* pPlayer = GetScriptPetPlayer(L, TRUE);
+	int nPlayer = pPlayer ? pPlayer->GetPlayerIndex() : 0;
+	KNpcScriptExchange* pState = nPlayer ? g_NpcScriptExchange[nPlayer] : NULL;
+	int nSkill = 0;
+	BOOL bValid = CanPlanPlayerProgress(pPlayer, pState) && !pState->HasTeleport && pPlayer->m_nRebirthCount > 0 &&
+		Lua_GetTopIndex(L) == 1 && ReadScriptInteger(L, 1, 1, MAX_SKILL - 1, &nSkill);
+	const PLAYER_SKILL_RULE* Rule = bValid ? g_SkillManager.GetPlayerRule(nSkill) : NULL;
+	int nIndex = bValid ? Npc[pPlayer->m_nIndex].m_SkillList.FindSame(nSkill) : 0;
+	bValid = bValid && Rule && Rule->NewBirthSkill && nIndex > 0;
+	if (bValid)
+	{
+		const NPCSKILL& Skill = Npc[pPlayer->m_nIndex].m_SkillList.m_Skills[nIndex];
+		bValid = Skill.SkillStatus != 3 || Skill.SkillLevel < Rule->MaxLevel;
+	}
+	if (!bValid)
+	{
+		RejectNpcScriptItem(L, nPlayer);
+	}
+	else
+	{
+		pState->SkillUpgrade = nSkill;
+	}
+	Lua_PushNumber(L, bValid ? 1 : 0);
+	return 1;
+}
+
+int LuaQueuePlayerLevel(Lua_State* L)
+{
+	KPlayer* pPlayer = GetScriptPetPlayer(L, TRUE);
+	int nPlayer = pPlayer ? pPlayer->GetPlayerIndex() : 0;
+	KNpcScriptExchange* pState = nPlayer ? g_NpcScriptExchange[nPlayer] : NULL;
+	int nLevel = 0;
+	BOOL bValid = CanPlanPlayerProgress(pPlayer, pState) && !pState->HasTeleport && pPlayer->m_nRebirthCount > 0 &&
+		Lua_GetTopIndex(L) == 1 && ReadScriptInteger(L, 1, 2, MAX_LEVEL, &nLevel) &&
+		nLevel > Npc[pPlayer->m_nIndex].m_Level;
+	if (!bValid)
+	{
+		RejectNpcScriptItem(L, nPlayer);
+	}
+	else
+	{
+		pState->TargetLevel = nLevel;
+	}
+	Lua_PushNumber(L, bValid ? 1 : 0);
+	return 1;
 }
 
 int LuaGetPetType(Lua_State* L)
@@ -8284,6 +8490,13 @@ TLua_Funcs GameScriptFuns[] =
 	{"GetWorldPos",		LuaGetNewWorldPos},	//W,X,Y = GetWorldPos()返回于NewWorld配陪的坐标
 	{"NewWorld",		LuaEnterNewWorld},
 	{"QueueTeleport",	LuaQueueTeleport},
+	{"GetRebirthCount", LuaGetRebirthCount},
+	{"GetEquippedItemCount", LuaGetEquippedItemCount},
+	{"QueuePlayerRebirth", LuaQueuePlayerRebirth},
+	{"CountInactivePlayerSkills", LuaCountInactivePlayerSkills},
+	{"ActivatePlayerSkills", LuaActivatePlayerSkills},
+	{"UpgradeRebirthSkill", LuaUpgradeRebirthSkill},
+	{"QueuePlayerLevel", LuaQueuePlayerLevel},
 	{"GetUseItemInfo", LuaGetUseItemInfo},
 	{"ConsumeUseItem", LuaConsumeUseItem},
 	{"TeleportWithItem", LuaTeleportWithItem},

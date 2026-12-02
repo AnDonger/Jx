@@ -163,6 +163,7 @@ public:
 	int					GetItemBuffDuration() const;
 	BOOL				ApplyItemState(int nLauncher, int nSeconds) const;
 	BOOL				ApplyStateSkill(int nLauncher) const;
+	int				GetStateAttributeValue(int nCurrentAttrib) const;
 	BOOL				ApplyAuraSkill(int nLauncher) const;
 	BOOL				IsFriendlyAreaSkill() const;
 	BOOL				IsActiveAuraSource(int nLauncher) const;

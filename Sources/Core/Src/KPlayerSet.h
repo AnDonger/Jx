@@ -45,6 +45,7 @@ private:
 	int		m_nHurtPerDefense;
 	BOOL	m_bClassLevelData[3];
 	int		m_nClassLevelExp[3][MAX_LEVEL + 1];
+	int		m_nRebirthLevelExp[3][MAX_LEVEL + 1];
 	int		m_nClassLevelAttribute[3][MAX_LEVEL][4];
 	int		m_nLevelExp[MAX_LEVEL];				// 升级经验
 	int		m_nLifePerLevel[MAX_SERIES];			// 每个系升级加生命点
@@ -62,7 +63,7 @@ private:
 public:
 	KLevelAdd();
 	BOOL		Init();
-	int			GetLevelExp(int nLevel, int nClass = 0);
+	int			GetLevelExp(int nLevel, int nClass = 0, BOOL bRebirth = FALSE);
 	BOOL		HasClassLevelData(int nClass);
 	BOOL		GetLevelAttribute(int nClass, int nLevel, int* pAttribute);
 	BOOL		HasBaseNumerical() { return m_bBaseNumerical; }

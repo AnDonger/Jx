@@ -471,7 +471,8 @@ BOOL KSkillManager::LoadItemBuffRules()
 		// script durations. Duration remains the table default; MaxDuration is only
 		// the serialization/argument ceiling, never a grant or a stacking allowance.
 		if (!Rule.StackTime && !Rule.Permanent &&
-			(Rule.StateGraphics[0] || Rule.StateGraphics[1] || Rule.StateGraphics[2] || Rule.StateGraphics[3]))
+			(Rule.StateGraphics[0] || Rule.StateGraphics[1] || Rule.StateGraphics[2] || Rule.StateGraphics[3] ||
+			!Rule.AttributeCount && !Rule.LifeReplenish && !Rule.ManaReplenish && !Rule.ExperiencePercent && !Rule.SkillExpPercent))
 			Rule.MaxDuration = max(Rule.MaxDuration, 365 * 86400);
 		Rule.OfflineTime = nOffline == 1;
 		Rule.Loaded = TRUE;

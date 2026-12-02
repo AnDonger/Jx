@@ -149,6 +149,7 @@ public:
 	BOOL	IsPlayerSkillLearned(int nSkillID);
 	BOOL	CanLearnPlayerSkill(int nSkillID);
 	BOOL	LearnPlayerSkill(int nSkillID);
+	int		GetPassiveAttributeValue(int nCurrentAttrib);
 	BOOL	IncreasePlayerSkillExp(int nSkillID, DWORD dwExp);
 	void	AddMonsterSkillExp(int nExp);
 	void	AddSummonKillSkillExp();

@@ -518,6 +518,7 @@ KLevelAdd::KLevelAdd()
 	memset(m_nAttributeCoefficient, 0, sizeof(m_nAttributeCoefficient));
 	memset(m_bClassLevelData, 0, sizeof(m_bClassLevelData));
 	memset(m_nClassLevelExp, 0, sizeof(m_nClassLevelExp));
+	memset(m_nRebirthLevelExp, 0, sizeof(m_nRebirthLevelExp));
 	memset(m_nClassLevelAttribute, 0, sizeof(m_nClassLevelAttribute));
 	memset(m_nLevelExp, 0, sizeof(int) * MAX_LEVEL);
 	memset(m_nLifePerLevel, 0, sizeof(int) * series_num);
@@ -610,6 +611,7 @@ BOOL	KLevelAdd::Init()
 		for (int nLevel = 0; nLevel <= MAX_LEVEL; nLevel++)
 		{
 			ClassLevel.GetInteger(nLevel + 2, "exp", 0, &m_nClassLevelExp[i][nLevel]);
+			ClassLevel.GetInteger(nLevel + 2, "newbirthexp", m_nClassLevelExp[i][nLevel], &m_nRebirthLevelExp[i][nLevel]);
 			if (nLevel < MAX_LEVEL)
 			{
 				static char* pszColumns[4] = {"str", "dex", "con", "int"};
@@ -628,12 +630,12 @@ BOOL	KLevelAdd::Init()
 //	功能：获得某等级的升级经验
 //	参数：nLevel  目标等级
 //---------------------------------------------------------------------------
-int		KLevelAdd::GetLevelExp(int nLevel, int nClass)
+int		KLevelAdd::GetLevelExp(int nLevel, int nClass, BOOL bRebirth)
 {
 	if (nLevel < 1 || nLevel > MAX_LEVEL)
 		return 0;
 	if (HasClassLevelData(nClass))
-		return m_nClassLevelExp[nClass][nLevel];
+		return bRebirth ? m_nRebirthLevelExp[nClass][nLevel] : m_nClassLevelExp[nClass][nLevel];
 	return m_nLevelExp[nLevel - 1];
 }
 

@@ -730,6 +730,21 @@ int KSkillList::LoadPlayerSkill(int nSkillID, int nLevel)
 	return nIndex;
 }
 
+int KSkillList::GetPassiveAttributeValue(int nCurrentAttrib)
+{
+	int nValue = 0;
+	for (int i = 1; i < MAX_NPCSKILL; i++)
+	{
+		const NPCSKILL& Skill = m_Skills[i];
+		if (Skill.SkillStatus != 3 || Skill.SkillLevel <= 0)
+			continue;
+		KSkill* pSkill = (KSkill*)g_SkillManager.GetSkill(Skill.SkillId, max(1, Skill.SkillLevel));
+		if (pSkill && pSkill->GetSkillStyle() == SKILL_SS_PassivityNpcState && pSkill->MatchesWeapon(m_nNpcIndex))
+			nValue += pSkill->GetStateAttributeValue(nCurrentAttrib);
+	}
+	return nValue;
+}
+
 void KSkillList::ApplyPlayerPassiveSkills()
 {
 	if (m_nNpcIndex <= 0 || m_nNpcIndex >= MAX_NPC || !Npc[m_nNpcIndex].IsPlayer())
@@ -917,7 +932,12 @@ BOOL KSkillList::LearnPlayerSkill(int nSkillID)
 	int nIndex = FindSame(nSkillID);
 	NPCSKILL& Skill = m_Skills[nIndex];
 	const PLAYER_SKILL_RULE* pRule = g_SkillManager.GetPlayerRule(nSkillID);
-	if (Skill.SkillStatus != 3)
+	if (Skill.SkillStatus == 4 && Skill.SkillLevel > 0)
+	{
+		// A normal book can reactivate a retained skill at its original required level.
+		Skill.SkillStatus = 3;
+	}
+	else if (Skill.SkillStatus != 3)
 	{
 		Skill.SkillLevel = 1;
 		Skill.TotalExp = 0;

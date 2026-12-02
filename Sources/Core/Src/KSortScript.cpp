@@ -220,6 +220,8 @@ static BOOL IsItemTransactionFunction(const std::string& Function)
 	static const char* Names[] =
 	{
 		"GetWeightMax", "AddWeightMax", "AskNumber",
+		"GetMagicLevel", "GetRebirthCount", "GetEquippedItemCount", "CountInactivePlayerSkills",
+		"ActivatePlayerSkills", "UpgradeRebirthSkill", "QueuePlayerLevel",
 		"Say", "SayTask", "Talk", "MsgBox", "CloseDialog", "PutMessage", "Msg2Player", "WriteLog",
 		"HaveNormalItem", "HaveItem2", "IsExistItem", "DelNormalItem", "AddNormalItem", "AddNormalItem2", "AddNormalItemPile",
 		"AddEventItem", "AddOwnExp", "GetMorphType", "SetItemAppearance", "GetExtPoint", "GetBit", "SetBit",

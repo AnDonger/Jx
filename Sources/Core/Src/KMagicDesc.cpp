@@ -570,6 +570,8 @@ static const CURRENT_MAGIC_NAME CurrentMagicNames[] =
 	{313, "reduce_melee_damage_return"},
 	{314, "reduce_physics_deadly_strike"},
 	{315, "reduce_allmagic_deadly_strike"},
+	{304, "requirelevel_decrease"},
+	{305, "requirelevel_newbirth"},
 	{306, "magic_active_pet_attr"},
 	{316, "magic_immune_stun"},
 	{318, "magic_chat_exempt_mana"},

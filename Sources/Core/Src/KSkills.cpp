@@ -2439,6 +2439,15 @@ BOOL KSkill::ApplyItemState(int nLauncher, int nSeconds) const
 	return TRUE;
 }
 
+int KSkill::GetStateAttributeValue(int nCurrentAttrib) const
+{
+	int nValue = 0;
+	for (int i = 0; i < m_nStateAttribsNum; i++)
+		if (GetCurrentMagicAttribId(m_StateAttribs[i].nAttribType) == nCurrentAttrib)
+			nValue += m_StateAttribs[i].nValue[0];
+	return nValue;
+}
+
 BOOL KSkill::ApplyStateSkill(int nLauncher) const
 {
 	if (m_eSkillStyle == SKILL_SS_PassivityNpcState)

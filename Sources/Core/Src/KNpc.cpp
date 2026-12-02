@@ -4371,7 +4371,9 @@ BOOL KNpc::SendSyncData(int nClient)
 	NpcSync.CurrentCamp			= (BYTE)m_CurrentCamp;
 	NpcSync.m_bySeries			= (BYTE)m_Series;
 	NpcSync.OwnerId = m_dwSummonOwner;
-	NpcSync.Series				= m_Series;
+	NpcSync.RebirthState = 128;
+	if (IsPlayer() && m_nPlayerIdx > 0 && m_nPlayerIdx < MAX_PLAYER)
+		NpcSync.RebirthState |= Player[m_nPlayerIdx].m_nRebirthCount;
 	NpcSync.m_Doing				= (BYTE)m_Doing;
 	if (m_CurrentLifeMax > 0)
 		NpcSync.LifePerCent = (BYTE)((m_CurrentLife * 128LL + m_CurrentLifeMax - 1) / m_CurrentLifeMax);
@@ -6037,9 +6039,9 @@ void KNpc::DeathPunish(int nMode, int nBelongPlayer)
 			{
 				int nSubExp;
 				if (m_Level <= 10)
-					nSubExp = (PlayerSet.m_cLevelAdd.GetLevelExp(m_Level, m_Series) * 2) / 100;
+					nSubExp = (PlayerSet.m_cLevelAdd.GetLevelExp(m_Level, m_Series, Player[m_nPlayerIdx].m_nRebirthCount > 0) * 2) / 100;
 				else
-					nSubExp = (PlayerSet.m_cLevelAdd.GetLevelExp(m_Level, m_Series) * 4) / 100;
+					nSubExp = (PlayerSet.m_cLevelAdd.GetLevelExp(m_Level, m_Series, Player[m_nPlayerIdx].m_nRebirthCount > 0) * 4) / 100;
 
 				if (Player[m_nPlayerIdx].m_nExp >= nSubExp)
 					Player[m_nPlayerIdx].DirectAddExp( -nSubExp );
@@ -6068,7 +6070,7 @@ void KNpc::DeathPunish(int nMode, int nBelongPlayer)
 				nPKValue = MAX_DEATH_PUNISH_PK_VALUE;
 
 			// 经验减少
-			int		nLevelExp = PlayerSet.m_cLevelAdd.GetLevelExp(m_Level, m_Series);
+			int		nLevelExp = PlayerSet.m_cLevelAdd.GetLevelExp(m_Level, m_Series, Player[m_nPlayerIdx].m_nRebirthCount > 0);
 			Player[m_nPlayerIdx].DirectAddExp( -(nLevelExp * PlayerSet.m_sPKPunishParam[nPKValue].m_nExp / 100) );
 
 			// 钱减少

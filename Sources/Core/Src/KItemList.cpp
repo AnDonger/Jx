@@ -1318,10 +1318,15 @@ BOOL KItemList::EnoughAttrib(void* pAttrib)
 		}
 		break;
 	case magic_requirelevel:
-		if (Npc[Player[m_PlayerIdx].m_nIndex].m_Level < pData->nValue[0])
+		if (Npc[Player[m_PlayerIdx].m_nIndex].m_Level <
+			max(1, pData->nValue[0] - max(0, Npc[Player[m_PlayerIdx].m_nIndex].m_CurrentAdditionalAttrib[304])))
 		{
 			return FALSE;
 		}
+		break;
+	case CURRENT_MAGIC_ATTRIB_TAG + 305:
+		if (Player[m_PlayerIdx].m_nRebirthCount < pData->nValue[0])
+			return FALSE;
 		break;
 	case magic_requiremenpai:
 		// 当前封神资源的37表示职业（甲士0、道士1、异人2），不是旧剑侠门派。

@@ -194,6 +194,7 @@ void	KPlayer::Release()
 	m_nStoreBoxObjectID = 0;
 	m_bUseReviveIdWhenLogin = 0;
 	m_nWeightMax = 0;
+	m_nRebirthCount = 0;
 	m_btPortrait = 0;
 	m_dwDeathScriptId = 0;
 	
@@ -892,6 +893,101 @@ BOOL KPlayer::SyncMaximumWeight()
 	Sync.MaximumWeight = (DWORD)max((__int64)0, min((__int64)0x7fffffff,
 		(__int64)m_nWeightMax + Npc[m_nIndex].m_CurrentAdditionalAttrib[186]));
 	return SUCCEEDED(g_pServer->PackDataToClient(m_nNetConnectIdx, (BYTE*)&Sync, sizeof(Sync)));
+}
+
+int KPlayer::GetEquippedItemCount() const
+{
+	int nCount = 0;
+	for (int i = 0; i < itempart_num; i++)
+		if (m_ItemList.m_EquipItem[i])
+			nCount++;
+	return nCount;
+}
+
+void KPlayer::SyncRebirthAttributes(int nOldLifeMax, int nOldManaMax)
+{
+	if (!g_pServer || m_nNetConnectIdx < 0)
+		return;
+	KNpc& Role = Npc[m_nIndex];
+	GAME_PLAYER_LEVEL_UP_SYNC Level = {};
+	Level.ProtocolType = 0x71;
+	Level.Level = (BYTE)Role.m_Level;
+	Level.LifeAdd = Role.m_LifeMax - nOldLifeMax;
+	Level.ManaAdd = Role.m_ManaMax - nOldManaMax;
+	Level.LifeMax = Role.m_LifeMax;
+	Level.ManaMax = Role.m_ManaMax;
+	Level.RebirthState = 128 | m_nRebirthCount;
+	g_pServer->PackDataToClient(m_nNetConnectIdx, &Level, sizeof(Level));
+	SendImmortalPetData(m_nNetConnectIdx, TRUE);
+	// 71 and pet deltas precede final absolute 73 values.
+	int Base[4] = {m_nStrength, m_nDexterity, m_nVitality, m_nEngergy};
+	int Current[4] = {m_nCurStrength, m_nCurDexterity, m_nCurVitality, m_nCurEngergy};
+	for (int i = 0; i < 4; i++)
+	{
+		PLAYER_ATTRIBUTE_SYNC Attribute = {};
+		Attribute.ProtocolType = 0x73;
+		Attribute.m_btAttribute = (BYTE)i;
+		Attribute.m_nBasePoint = Base[i];
+		Attribute.m_nCurPoint = Current[i];
+		Attribute.m_nLeavePoint = m_nAttributePoint;
+		g_pServer->PackDataToClient(m_nNetConnectIdx, &Attribute, sizeof(Attribute));
+	}
+	SendSyncData_Skill();
+	SyncMaximumWeight();
+	SendCurNormalSyncData();
+}
+
+void KPlayer::ApplyRebirth(int nRetainPercent, int nInnateSkill)
+{
+	KNpc& Role = Npc[m_nIndex];
+	int nOldLifeMax = Role.m_LifeMax;
+	int nOldManaMax = Role.m_ManaMax;
+	int nOldVitality = m_nVitality;
+	int nOldEnergy = m_nEngergy;
+	NpcSet.RemoveSummon(Role.GetSummon());
+	Role.SetAuraSkill(0);
+	Role.m_SkillList.ResetAuraSkillExp();
+	Role.ClearStateSkillEffect();
+	Role.ClearNormalState();
+	m_nStrength = (int)(((__int64)m_nStrength * nRetainPercent + 99) / 100);
+	m_nDexterity = (int)(((__int64)m_nDexterity * nRetainPercent + 99) / 100);
+	m_nVitality = (int)(((__int64)m_nVitality * nRetainPercent + 99) / 100);
+	m_nEngergy = (int)(((__int64)m_nEngergy * nRetainPercent + 99) / 100);
+	Role.m_LifeMax = max(1, Role.m_LifeMax - (nOldVitality - m_nVitality) *
+		PlayerSet.m_cLevelAdd.GetLifePerVitality(Role.m_Series));
+	Role.m_StaminaMax = max(1, Role.m_StaminaMax - (nOldVitality - m_nVitality) *
+		PlayerSet.m_cLevelAdd.GetStaminaPerVitality(Role.m_Series));
+	Role.m_ManaMax = max(1, Role.m_ManaMax - (nOldEnergy - m_nEngergy) *
+		PlayerSet.m_cLevelAdd.GetManaPerEnergy(Role.m_Series));
+	Role.m_Level = 1;
+	m_nExp = m_nAttributePoint = m_nSkillPoint = 0;
+	m_nRebirthCount++;
+	m_nNextLevelExp = PlayerSet.m_cLevelAdd.GetLevelExp(1, Role.m_Series, TRUE);
+	KSkillList& Skills = Role.m_SkillList;
+	for (int i = 1; i < MAX_NPCSKILL; i++)
+	{
+		NPCSKILL& Skill = Skills.m_Skills[i];
+		const PLAYER_SKILL_RULE* Rule = g_SkillManager.GetPlayerRule(Skill.SkillId);
+		if (Rule && !Rule->BaseSkill && Skill.SkillStatus == 3)
+			Skill.SkillStatus = 4;
+	}
+	NPCSKILL& Innate = Skills.m_Skills[Skills.FindSame(nInnateSkill)];
+	Innate.SkillStatus = 3;
+	Innate.SkillLevel = Innate.CurrentSkillLevel = 1;
+	Innate.TotalExp = 0;
+	SetBaseAttackRating();
+	SetBaseDefence();
+	SetBaseResistData();
+	Skills.RefreshPlayerSkillLevels();
+	SetNpcPhysicsDamage();
+	Role.m_CurrentLife = Role.m_CurrentLifeMax;
+	Role.m_CurrentMana = Role.m_CurrentManaMax;
+	Role.m_CurrentStamina = Role.m_CurrentStaminaMax;
+	UpdatePKCampForLevel(TRUE);
+	m_ulLastSaveTime = 0;
+	SyncRebirthAttributes(nOldLifeMax, nOldManaMax);
+	g_DebugLog("[Rebirth] role=%s count=%d base=(%d,%d,%d,%d)",
+		m_PlayerName, m_nRebirthCount, m_nStrength, m_nDexterity, m_nVitality, m_nEngergy);
 }
 
 BOOL KPlayer::SendCurPlayerSyncData()
@@ -2359,7 +2455,7 @@ void	KPlayer::LevelUp()
 	int nAttributeAdd[4] = {0, 0, 0, 0};
 	BOOL bCurrentLevelData = PlayerSet.m_cLevelAdd.GetLevelAttribute(
 		Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level, nAttributeAdd);
-	m_nNextLevelExp = PlayerSet.m_cLevelAdd.GetLevelExp(Npc[m_nIndex].m_Level, Npc[m_nIndex].m_Series);
+	m_nNextLevelExp = PlayerSet.m_cLevelAdd.GetLevelExp(Npc[m_nIndex].m_Level, Npc[m_nIndex].m_Series, m_nRebirthCount > 0);
 	
 	// -------------------------- 等级增加时各项属性增加 ----------------------
 	// 增加未分配属性点
@@ -2452,7 +2548,7 @@ void	KPlayer::LevelUp()
 	Level.LifeMax = Npc[m_nIndex].m_LifeMax;
 	Level.ManaMax = Npc[m_nIndex].m_ManaMax;
 	memcpy(Level.AttributeAdd, nAttributeAdd, sizeof(nAttributeAdd));
-	Level.unknown_2 = 128;
+	Level.RebirthState = 128 | m_nRebirthCount;
 	g_pServer->PackDataToClient(m_nNetConnectIdx, &Level, sizeof(Level));
 
 	if (m_cTeam.m_nFlag && m_cTeam.m_nID >= 0 && m_cTeam.m_nID < MAX_TEAM)
@@ -5784,10 +5880,10 @@ void	KPlayer::s2cLevelUp(BYTE* pMsg)
 {
 	PLAYER_LEVEL_UP_SYNC	*pLevel = (PLAYER_LEVEL_UP_SYNC*)pMsg;
 
-	if ((DWORD)Npc[m_nIndex].m_Level < (DWORD)pLevel->m_btLevel && m_nExp < PlayerSet.m_cLevelAdd.GetLevelExp(Npc[m_nIndex].m_Level, Npc[m_nIndex].m_Series))
+	if ((DWORD)Npc[m_nIndex].m_Level < (DWORD)pLevel->m_btLevel && m_nExp < PlayerSet.m_cLevelAdd.GetLevelExp(Npc[m_nIndex].m_Level, Npc[m_nIndex].m_Series, m_nRebirthCount > 0))
 	{
 		KSystemMessage	sMsg;
-		sprintf(sMsg.szMessage, MSG_GET_EXP, PlayerSet.m_cLevelAdd.GetLevelExp(Npc[m_nIndex].m_Level, Npc[m_nIndex].m_Series) - m_nExp);
+		sprintf(sMsg.szMessage, MSG_GET_EXP, PlayerSet.m_cLevelAdd.GetLevelExp(Npc[m_nIndex].m_Level, Npc[m_nIndex].m_Series, m_nRebirthCount > 0) - m_nExp);
 		sMsg.eType = SMT_NORMAL;
 		sMsg.byConfirmType = SMCT_NONE;
 		sMsg.byPriority = 0;
@@ -5797,7 +5893,7 @@ void	KPlayer::s2cLevelUp(BYTE* pMsg)
 	
 	m_nExp = 0;
 	Npc[m_nIndex].m_Level = (DWORD)pLevel->m_btLevel;
-	m_nNextLevelExp = PlayerSet.m_cLevelAdd.GetLevelExp(Npc[m_nIndex].m_Level, Npc[m_nIndex].m_Series);
+	m_nNextLevelExp = PlayerSet.m_cLevelAdd.GetLevelExp(Npc[m_nIndex].m_Level, Npc[m_nIndex].m_Series, m_nRebirthCount > 0);
 	
 	// -------------------------- 等级增加时各项属性同步 ----------------------
 	// 同步未分配属性点
@@ -7306,16 +7402,24 @@ BOOL KPlayer::SetImmortalPetState(const PLAYER_IMMORTAL_PET_DATA& State)
 	return TRUE;
 }
 
+int KPlayer::GetPetAttributePercent()
+{
+	if (!m_nRebirthCount)
+		return 100;
+	return max(0, min(100, Npc[m_nIndex].m_SkillList.GetPassiveAttributeValue(306)));
+}
+
 void KPlayer::ApplyImmortalPetAttributes()
 {
 	if (!IsPetPromote() || !m_Pet.Released || !m_Pet.Honor)
 		return;
 	// 与装备的四项基础属性走同一套派生数值重算，不重复增加状态。
 	const PLAYER_IMMORTAL_PET_DATA& State = m_Pet.Immortal;
-	ChangeCurStrength((int)State.Strength);
-	ChangeCurDexterity((int)State.Dexterity);
-	ChangeCurVitality((int)State.Constitution);
-	ChangeCurEngergy((int)State.Intellect);
+	int nPercent = GetPetAttributePercent();
+	ChangeCurStrength((int)(State.Strength * nPercent / 100));
+	ChangeCurDexterity((int)(State.Dexterity * nPercent / 100));
+	ChangeCurVitality((int)(State.Constitution * nPercent / 100));
+	ChangeCurEngergy((int)(State.Intellect * nPercent / 100));
 }
 
 void KPlayer::SendImmortalPetData(int nClient, BOOL bFull)
@@ -7326,6 +7430,11 @@ void KPlayer::SendImmortalPetData(int nClient, BOOL bFull)
 	if (IsPetPromote())
 	{
 		Current = m_Pet.Immortal;
+		int nPercent = GetPetAttributePercent();
+		Current.Strength = Current.Strength * nPercent / 100;
+		Current.Dexterity = Current.Dexterity * nPercent / 100;
+		Current.Constitution = Current.Constitution * nPercent / 100;
+		Current.Intellect = Current.Intellect * nPercent / 100;
 		if (!m_Pet.Released || !m_Pet.Honor)
 			Current.Strength = Current.Dexterity = Current.Constitution = Current.Intellect = 0;
 	}

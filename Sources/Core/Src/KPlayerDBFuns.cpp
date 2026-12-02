@@ -70,7 +70,7 @@ static_assert(sizeof(PLAYER_MORPH_BUFF_DATA) == 8, "SPG1 v9 linked morph");
 static const DWORD PLAYER_SKILL_EXT_MAGIC = 0x31475053; // SPG1
 
 // Base synchronization precedes skill loading, so restore weight before its packet.
-static BOOL LoadPlayerMaximumWeight(const TRoleData* pRole, int& MaximumWeight)
+static BOOL LoadPlayerMaximumWeight(const TRoleData* pRole, int& MaximumWeight, int& RebirthCount)
 {
 	if (pRole->nFightSkillCount < 0 || pRole->nFightSkillCount >= MAX_NPCSKILL ||
 		pRole->dwDataLen < 4 || pRole->dwLSkillOffset > pRole->dwDataLen - 4)
@@ -85,7 +85,7 @@ static BOOL LoadPlayerMaximumWeight(const TRoleData* pRole, int& MaximumWeight)
 		return FALSE;
 	PLAYER_SKILL_EXT_HEADER Header;
 	memcpy(&Header, (const BYTE*)pRole + dwOffset, sizeof(Header));
-	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || Header.Version < 1 || Header.Version > 11)
+	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || Header.Version < 1 || Header.Version > 12)
 		return FALSE;
 	if (Header.Version < 10)
 		return TRUE;
@@ -93,12 +93,18 @@ static BOOL LoadPlayerMaximumWeight(const TRoleData* pRole, int& MaximumWeight)
 		dwLength != sizeof(Header) + Header.SkillCount * sizeof(PLAYER_SKILL_EXT_RECORD_V3) +
 		Header.BuffCount * sizeof(PLAYER_SKILL_BUFF) + (Header.Version >= 11 ? sizeof(PLAYER_PET_DATA) : 108) +
 		sizeof(PLAYER_MORPH_DATA) + sizeof(PLAYER_INVENTORY_EXPANSION) + sizeof(DWORD) +
-		sizeof(PLAYER_MORPH_BUFF_DATA) + sizeof(int))
+		sizeof(PLAYER_MORPH_BUFF_DATA) + sizeof(int) + (Header.Version >= 12 ? sizeof(int) : 0))
 		return FALSE;
 	int StoredWeight;
-	memcpy(&StoredWeight, (const BYTE*)pRole + pRole->dwLSkillOffset - sizeof(int), sizeof(StoredWeight));
+	memcpy(&StoredWeight, (const BYTE*)pRole + pRole->dwLSkillOffset - sizeof(int) - (Header.Version >= 12 ? sizeof(int) : 0), sizeof(StoredWeight));
 	if (StoredWeight < 0)
 		return FALSE;
+	if (Header.Version >= 12)
+	{
+		memcpy(&RebirthCount, (const BYTE*)pRole + pRole->dwLSkillOffset - sizeof(int), sizeof(RebirthCount));
+		if (RebirthCount < 0 || RebirthCount > 127)
+			return FALSE;
+	}
 	MaximumWeight = StoredWeight;
 	return TRUE;
 }
@@ -120,7 +126,7 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 	PLAYER_SKILL_EXT_HEADER Header;
 	memcpy(&Header, pData, sizeof(Header));
 	DWORD dwRecordSize = Header.Version >= 3 ? sizeof(PLAYER_SKILL_EXT_RECORD_V3) : sizeof(PLAYER_SKILL_EXT_RECORD);
-	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || (Header.Version < 1 || Header.Version > 11) ||
+	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || (Header.Version < 1 || Header.Version > 12) ||
 		Header.SkillCount != pRole->nFightSkillCount || Header.SkillCount >= MAX_NPCSKILL || Header.BuffCount > 16 ||
 		dwLength != sizeof(Header) + Header.SkillCount * dwRecordSize +
 		Header.BuffCount * sizeof(PLAYER_SKILL_BUFF) +
@@ -129,7 +135,8 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 		(Header.Version >= 5 ? sizeof(PLAYER_INVENTORY_EXPANSION) : 0) +
 		(Header.Version >= 6 ? sizeof(DWORD) : 0) +
 		(Header.Version >= 9 ? sizeof(PLAYER_MORPH_BUFF_DATA) : 0) +
-		(Header.Version >= 10 ? sizeof(int) : 0))
+		(Header.Version >= 10 ? sizeof(int) : 0) +
+		(Header.Version >= 12 ? sizeof(int) : 0))
 		return FALSE;
 	BOOL Seen[MAX_NPCSKILL];
 	PLAYER_SKILL_EXT_RECORD Records[MAX_NPCSKILL];
@@ -322,6 +329,14 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 		memcpy(&MaximumWeight, pData, sizeof(MaximumWeight));
 		if (MaximumWeight < 0)
 			return FALSE;
+		pData += sizeof(MaximumWeight);
+	}
+	int RebirthCount = 0;
+	if (Header.Version >= 12)
+	{
+		memcpy(&RebirthCount, pData, sizeof(RebirthCount));
+		if (RebirthCount < 0 || RebirthCount > 127 || RebirthCount != Player.m_nRebirthCount)
+			return FALSE;
 	}
 	DWORD PreviousCastTimes[MAX_NPCSKILL];
 	for (int i = 0; i < MAX_NPCSKILL; i++)
@@ -362,7 +377,7 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 	return TRUE;
 }
 
-static int SavePlayerSkillExtension(KNpc& Owner, KSkillList& List, const PLAYER_PET_DATA& Pet, const PLAYER_INVENTORY_EXPANSION& Expansion, DWORD LastCampChangeTime, int MaximumWeight, BYTE* pData, DWORD dwCapacity)
+static int SavePlayerSkillExtension(KNpc& Owner, KSkillList& List, const PLAYER_PET_DATA& Pet, const PLAYER_INVENTORY_EXPANSION& Expansion, DWORD LastCampChangeTime, int MaximumWeight, int RebirthCount, BYTE* pData, DWORD dwCapacity)
 {
 	DWORD dwNow = (DWORD)time(NULL);
 	DWORD dwBuffCount = 0;
@@ -371,10 +386,10 @@ static int SavePlayerSkillExtension(KNpc& Owner, KSkillList& List, const PLAYER_
 		if (List.m_SkillBuffs[i].BuffId && List.m_SkillBuffs[i].EndTime > dwNow)
 			dwBuffCount++;
 	}
-	PLAYER_SKILL_EXT_HEADER Header = {PLAYER_SKILL_EXT_MAGIC, 11, List.GetCount(), dwBuffCount};
+	PLAYER_SKILL_EXT_HEADER Header = {PLAYER_SKILL_EXT_MAGIC, 12, List.GetCount(), dwBuffCount};
 	DWORD dwSize = sizeof(Header) + Header.SkillCount * sizeof(PLAYER_SKILL_EXT_RECORD_V3) +
-		dwBuffCount * sizeof(PLAYER_SKILL_BUFF) + sizeof(Pet) + sizeof(PLAYER_MORPH_DATA) + sizeof(Expansion) + sizeof(LastCampChangeTime) + sizeof(PLAYER_MORPH_BUFF_DATA) + sizeof(MaximumWeight);
-	if (dwSize > dwCapacity || MaximumWeight < 0)
+		dwBuffCount * sizeof(PLAYER_SKILL_BUFF) + sizeof(Pet) + sizeof(PLAYER_MORPH_DATA) + sizeof(Expansion) + sizeof(LastCampChangeTime) + sizeof(PLAYER_MORPH_BUFF_DATA) + sizeof(MaximumWeight) + sizeof(RebirthCount);
+	if (dwSize > dwCapacity || MaximumWeight < 0 || RebirthCount < 0 || RebirthCount > 127)
 		return -1;
 	memcpy(pData, &Header, sizeof(Header));
 	pData += sizeof(Header);
@@ -425,6 +440,8 @@ static int SavePlayerSkillExtension(KNpc& Owner, KSkillList& List, const PLAYER_
 	memcpy(pData, &MorphBuff, sizeof(MorphBuff));
 	pData += sizeof(MorphBuff);
 	memcpy(pData, &MaximumWeight, sizeof(MaximumWeight));
+	pData += sizeof(MaximumWeight);
+	memcpy(pData, &RebirthCount, sizeof(RebirthCount));
 	return dwSize;
 }
 
@@ -848,8 +865,12 @@ int	KPlayer::LoadPlayerBaseInfo(BYTE  * pRoleBuffer, BYTE * &pCurData, unsigned 
 		playerTemplate.GetInteger("ROLE", "iweightmax", 0, &m_nWeightMax);
 	}
 
-	if (!LoadPlayerMaximumWeight(pRoleData, m_nWeightMax))
+	m_nRebirthCount = 0;
+	if (!LoadPlayerMaximumWeight(pRoleData, m_nWeightMax, m_nRebirthCount))
+	{
+		printf("[RebirthSave] Invalid progression extension: role=%s len=%d skills=%d offsets=%d,%d\n", pRoleData->BaseInfo.szName, pRoleData->dwDataLen, pRoleData->nFightSkillCount, pRoleData->dwFSkillOffset, pRoleData->dwLSkillOffset);
 		return -1;
+	}
 
 	nLevel = pRoleData->BaseInfo.ifightlevel;
 	int nSeries = pRoleData->BaseInfo.ifiveprop;
@@ -942,7 +963,7 @@ label_retry:
 
 	//玩家等级信息
 	m_nExp			= pRoleData->BaseInfo.fightexp;
-	m_nNextLevelExp = PlayerSet.m_cLevelAdd.GetLevelExp(pNpc->m_Level, pRoleData->BaseInfo.ifiveprop);
+	m_nNextLevelExp = PlayerSet.m_cLevelAdd.GetLevelExp(pNpc->m_Level, pRoleData->BaseInfo.ifiveprop, m_nRebirthCount > 0);
 	m_dwLeadLevel	= pRoleData->BaseInfo.ileadlevel;
 	m_dwLeadExp		= pRoleData->BaseInfo.ileadexp;
 
@@ -1701,7 +1722,7 @@ int KPlayer::SavePlayerFightSkillList(BYTE* pRoleBuffer)
 		return -1;
 	pRoleData->nFightSkillCount = nCount;
 	dwOffset += dwStandardSize;
-	int nSize = SavePlayerSkillExtension(Npc[m_nIndex], List, m_Pet, m_InventoryExpansion, m_dwLastCampChangeTime, m_nWeightMax, pRoleBuffer + dwOffset, sizeof(m_SaveBuffer) - dwOffset);
+	int nSize = SavePlayerSkillExtension(Npc[m_nIndex], List, m_Pet, m_InventoryExpansion, m_dwLastCampChangeTime, m_nWeightMax, m_nRebirthCount, pRoleBuffer + dwOffset, sizeof(m_SaveBuffer) - dwOffset);
 	if (nSize < 0)
 		return -1;
 	pRoleData->dwLSkillOffset = dwOffset + nSize;

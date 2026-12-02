@@ -168,7 +168,7 @@ struct GAME_NPC_SYNC
 	DWORD unknown_3;
 	WORD unknown_4;
 	WORD unknown_5;
-	DWORD Series;
+	DWORD RebirthState; // 4C+32: high bit 0x80 is initialized, low 7 bits player rebirth count.
 	DWORD LifeMax;
 	BYTE unknown_7;
 	WORD MapX;
@@ -847,7 +847,7 @@ struct GAME_PLAYER_LEVEL_UP_SYNC
 	LONG ManaMax;
 	LONG AttributeAdd[4];
 	DWORD unknown_1;
-	DWORD unknown_2;
+	DWORD RebirthState; // 71+38, same 0x80 | count as 4C+32.
 };
 
 struct GAME_NPC_HURT_SYNC
