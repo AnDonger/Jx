@@ -811,6 +811,7 @@ bool CoreServerShell::CheckProtocolSize(const char* pChar, int nSize)
 	case 0x67: return nSize == sizeof(GAME_SCRIPT_UI_COMMAND) &&
 		*(const WORD*)(pChar + 1) == sizeof(GAME_SCRIPT_UI_COMMAND) - 1;
 	case 0xAC: return nSize == sizeof(GAME_SHOP_ITEM_RESULT);
+	case 0xAE: return nSize == sizeof(GAME_VIEW_EQUIP_COMMAND);
 	case 0x76: return nSize == sizeof(GAME_DIALOG_NPC_COMMAND) || nSize == sizeof(PLAYER_DIALOG_NPC_COMMAND);
 	case 0x78: return nSize == sizeof(GAME_AURA_COMMAND);
 	case 0x7E: return nSize == sizeof(GAME_REVIVE_COMMAND);

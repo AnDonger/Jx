@@ -241,6 +241,7 @@ KProtocolProcess::KProtocolProcess()
 	ProcessFunc[0x94] = &KProtocolProcess::CurrentSplitItemCommand;
 	ProcessFunc[0x98] = &KProtocolProcess::CloseStoreBoxCommand;
 	ProcessFunc[0xAC] = &KProtocolProcess::PlayerBuyBackItem;
+	ProcessFunc[0xAE] = &KProtocolProcess::c2sViewEquip;
 #endif
 }
 
@@ -4270,17 +4271,45 @@ void KProtocolProcess::c2sPKApplyEnmity(int nIndex, BYTE* pProtocol)
 #define		defMAX_VIEW_EQUIP_TIME			30
 void	KProtocolProcess::c2sViewEquip(int nIndex, BYTE* pProtocol)
 {
-	if (g_SubWorldSet.GetGameTime() - Player[nIndex].m_nViewEquipTime < defMAX_VIEW_EQUIP_TIME)
+	KPlayer& Viewer = Player[nIndex];
+	if (!Viewer.m_bFinishLoading || Viewer.m_nIndex <= 0 || Viewer.m_nIndex >= MAX_NPC)
 		return;
-	Player[nIndex].m_nViewEquipTime = g_SubWorldSet.GetGameTime();
+	const KNpc& ViewerNpc = Npc[Viewer.m_nIndex];
+	if (ViewerNpc.m_SubWorldIndex < 0 || ViewerNpc.m_SubWorldIndex >= MAX_SUBWORLD)
+		return;
+	const KSubWorld& World = SubWorld[ViewerNpc.m_SubWorldIndex];
+	if (!World.m_Region || ViewerNpc.m_RegionIndex < 0 || ViewerNpc.m_RegionIndex >= World.m_nTotalRegion)
+		return;
 
-	VIEW_EQUIP_COMMAND	*pView = (VIEW_EQUIP_COMMAND*)pProtocol;
-	if (pView->m_dwNpcID == Npc[Player[nIndex].m_nIndex].m_dwID)
+	int nNow = g_SubWorldSet.GetGameTime();
+	if (Viewer.m_nViewEquipTime && (DWORD)nNow - (DWORD)Viewer.m_nViewEquipTime < defMAX_VIEW_EQUIP_TIME)
 		return;
-	int nPlayerIdx = Player[nIndex].FindAroundPlayer(pView->m_dwNpcID);
-	if (nPlayerIdx <= 0)
+	Viewer.m_nViewEquipTime = nNow;
+
+	int nTargetPlayer = 0;
+	if (pProtocol[0] == 0xAE)
+	{
+		const GAME_VIEW_EQUIP_COMMAND* pView = (const GAME_VIEW_EQUIP_COMMAND*)pProtocol;
+		if (!pView->PlayerName[0] || !memchr(pView->PlayerName, 0, sizeof(pView->PlayerName)))
+			return;
+		nTargetPlayer = PlayerSet.FindOnlinePlayerByName(pView->PlayerName);
+	}
+	else
+	{
+		const VIEW_EQUIP_COMMAND* pView = (const VIEW_EQUIP_COMMAND*)pProtocol;
+		nTargetPlayer = Viewer.FindAroundPlayer(pView->m_dwNpcID);
+	}
+	if (nTargetPlayer <= 0 || nTargetPlayer >= MAX_PLAYER || nTargetPlayer == nIndex)
 		return;
-	Player[nPlayerIdx].SendEquipItemInfo(nIndex);
+
+	KPlayer& Target = Player[nTargetPlayer];
+	if (!Target.m_bFinishLoading || Target.m_bExchangeServer || Target.m_nNetConnectIdx < 0 ||
+		Target.m_nIndex <= 0 || Target.m_nIndex >= MAX_NPC)
+		return;
+	const KNpc& TargetNpc = Npc[Target.m_nIndex];
+	if (TargetNpc.m_SubWorldIndex != ViewerNpc.m_SubWorldIndex || !Viewer.CheckPlayerAround(nTargetPlayer))
+		return;
+	Target.SendEquipItemInfo(nIndex);
 }
 
 void KProtocolProcess::LadderQuery(int nIndex, BYTE* pProtocol)

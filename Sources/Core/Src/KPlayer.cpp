@@ -4525,7 +4525,7 @@ void KPlayer::SendEquipItemInfo(int nTargetPlayer)
 	GAME_VIEW_EQUIP_SYNC Sync = {};
 	Sync.ProtocolType = s2c_viewequip;
 	Sync.NpcID = Npc[m_nIndex].m_dwID;
-	Sync.Level = (SHORT)Npc[m_nIndex].m_Level;
+	Sync.Portrait = m_btPortrait;
 	Sync.PlayerSeries = (BYTE)Npc[m_nIndex].m_Series;
 	g_StrCpyLen(Sync.PlayerName, m_PlayerName, sizeof(Sync.PlayerName));
 	for (int nPart = 0; nPart < itempart_num; nPart++)

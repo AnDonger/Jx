@@ -491,6 +491,18 @@ int KPlayerSet::FindClient(int nClient)
 */
 
 #ifdef _SERVER
+int KPlayerSet::FindOnlinePlayerByName(const char* pszName) const
+{
+	for (int i = m_UseIdx.GetNext(0); i > 0; i = m_UseIdx.GetNext(i))
+	{
+		const KPlayer& Target = Player[i];
+		if (Target.m_nNetConnectIdx >= 0 && Target.m_bFinishLoading && !Target.m_bExchangeServer &&
+			strncmp(Target.m_PlayerName, pszName, sizeof(Target.m_PlayerName)) == 0)
+			return i;
+	}
+	return 0;
+}
+
 void KPlayerSet::ProcessClientMessage(int nIndex, const char* pChar, int nSize)
 {
 	if (nIndex <= 0 || nIndex >= MAX_PLAYER)

@@ -1906,6 +1906,14 @@ typedef struct
 	DWORD			m_dwNpcID;
 } VIEW_EQUIP_COMMAND;
 
+struct GAME_VIEW_EQUIP_COMMAND
+{
+	BYTE ProtocolType; // 0xAE
+	char PlayerName[32];
+};
+
+static_assert(sizeof(GAME_VIEW_EQUIP_COMMAND) == 33, "AE equipment view request");
+
 //此结构已经被tagDBSelPlayer结构替换
 /*typedef struct
 {
@@ -2726,7 +2734,7 @@ typedef struct
 	DWORD NpcID;
 	BYTE unknown_05;
 	BYTE unknown_06;
-	SHORT Level;
+	SHORT Portrait;
 	BYTE unknown_09[17];
 	char unknown_name_26[18];
 	GAME_VIEW_EQUIP_RECORD Equipment[13];
@@ -2740,6 +2748,7 @@ typedef struct
 static_assert(sizeof(GAME_VIEW_EQUIP_RECORD) == 299, "current A0 item size");
 static_assert(sizeof(GAME_VIEW_PET_SUMMARY) == 14, "current A0 pet summary size");
 static_assert(sizeof(GAME_VIEW_EQUIP_SYNC) == 4011, "current A0 packet size");
+static_assert(offsetof(GAME_VIEW_EQUIP_SYNC, Portrait) == 7, "current A0 portrait offset");
 static_assert(offsetof(GAME_VIEW_EQUIP_SYNC, Equipment) == 44, "current A0 item offset");
 static_assert(offsetof(GAME_VIEW_EQUIP_SYNC, Pet) == 3996, "current A0 pet offset");
 

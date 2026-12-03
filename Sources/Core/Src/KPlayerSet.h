@@ -154,6 +154,7 @@ public:
 	void	RemoveLoginTimeOut(int nIndex);
 	void	RemoveExchanging(int nIndex);
 	void	AutoSave();
+	int		FindOnlinePlayerByName(const char* pszName) const;
 	void	ProcessClientMessage(int nClient, const char* pChar, int nSize);
 	int		GetPlayerNumber() { return m_nNumPlayer; }
 	BOOL	GetPlayerName(int nClient, char* szName);
