@@ -2596,7 +2596,7 @@ HaveIBBuff(templateId)
 
 ### `GetIBBuffLeftTimes`
 
-状态：实现已核对。作用域：游戏／NPC／道具脚本。
+状态：实现已核对。作用域：游戏／NPC／道具脚本及受限怪物死亡回调。
 
 ```lua
 GetIBBuffLeftTimes(templateId)
@@ -2656,7 +2656,7 @@ end
 
 ### `CanAddIBBuff`
 
-状态：新增，原生及实际TLS验证见本轮开发记录。作用域：游戏／NPC／道具事务。
+状态：新增，原生及实际TLS验证见本轮开发记录。作用域：游戏／NPC／道具事务及受限怪物死亡回调。
 
 ```lua
 CanAddIBBuff(templateId [, seconds])
@@ -7311,3 +7311,14 @@ end
 ```
 
 实现：`ScriptFuns.cpp`、`KSortScript.cpp`、`KNpc.h/.cpp`、`KNpcSet.h/.cpp`。每日次数、材料、概率和模板选择属于现有NPC／死亡Lua业务；底层没有昆仑任务专用分支。当前任务采用20%是用户确认值，不是原资源已知概率。
+
+
+## 2026-12-03 死亡回调IB状态与雷电之核密令
+
+`GetIBBuffLeftTimes(id)`、`CanAddIBBuff(id [, seconds])`、`SetIBBuff(id [, seconds])`、`RemoveIBBuff(id)` 已注册于原 GameScriptFuns，并开放至受限怪物死亡回调，参数和返回值沿用各条说明。例：`local seconds = GetIBBuffLeftTimes(192); if seconds > 0 then assert(SetIBBuff(198, seconds) == 1) end`。
+
+四项仅操作当前 PlayerIndex 的原IB状态。当前尸体回调只执行一次，以实际击杀归属角色作为 PlayerIndex；队员快照用于原脚本显式共享的事务保障，不会自动为全队执行密令升层。现有 KNpcScriptTransaction 同时快照任务、经验、物品、金钱及16个IB/经典状态，死亡脚本报错或后续生成失败全部恢复；提交后才同步最终状态。没有暴露任意SQL、IO或任意角色写入接口。
+
+原 ibitem.txt 时间类型3仅新增支持“无数值属性、无恢复/经验、无图形属性、不叠加”的纯任务标记，不据此启用其他类型3效果。客户端当前版本静态核查确认原表列14读入模板+0x148，并由F7接收处理转交给原191号UI事件，未发现需新增协议的证据；静态核查不证明正式服保存规则。本地计时采用用户批准的任务重建方案：Lua传入显形状态剩余秒数，保存绝对到期时间、离线继续计时，换层撤销旧密令；到期可由NPC免费恢复本轮密令。具体业务层数保存在任务槽，不依赖图标存在与否。该方案不是对原类型3全部语义的声明。
+
+`SetIBBuff(198, seconds)` 与 `RemoveIBBuff(198)` 在死亡回调内失败或报错，物品、任务和状态一起回滚；不应在Lua中手工补偿扣款或修改数据库。

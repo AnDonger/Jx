@@ -415,7 +415,7 @@ BOOL KSkillManager::LoadItemBuffRules()
 		File.GetInteger(nRow, 14, -1, &nOffline);
 		File.GetInteger(nRow, 16, -1, &nMode);
 		if (Rule.Duration <= 0 || nMaxCount < 0 || nMaxCount > 10000 || nMode != 0 ||
-			(nOffline != 0 && nOffline != 1 && nOffline != 2) || (__int64)Rule.Duration * max(1, nMaxCount) > 0x7fffffff)
+			(nOffline != 0 && nOffline != 1 && nOffline != 2 && nOffline != 3) || (__int64)Rule.Duration * max(1, nMaxCount) > 0x7fffffff)
 			continue;
 		BOOL bSupported = TRUE;
 		for (int nColumn = 31; nColumn <= 66; nColumn += 2)
@@ -462,6 +462,13 @@ BOOL KSkillManager::LoadItemBuffRules()
 				break;
 			}
 		}
+		// Type 3 support is limited to nonstacking task markers. Their lifetime is
+		// supplied by trusted Lua and uses an absolute deadline, matching the
+		// manifestation state. Other type 3 effects remain unsupported.
+		if (nOffline == 3 && (nMaxCount || Rule.AttributeCount || Rule.LifeReplenish ||
+			Rule.ManaReplenish || Rule.ExperiencePercent || Rule.SkillExpPercent ||
+			Rule.StateGraphics[0] || Rule.StateGraphics[1] || Rule.StateGraphics[2] || Rule.StateGraphics[3]))
+			bSupported = FALSE;
 		if (!bSupported)
 			continue;
 		Rule.Permanent = nOffline == 2;
@@ -474,7 +481,7 @@ BOOL KSkillManager::LoadItemBuffRules()
 			(Rule.StateGraphics[0] || Rule.StateGraphics[1] || Rule.StateGraphics[2] || Rule.StateGraphics[3] ||
 			!Rule.AttributeCount && !Rule.LifeReplenish && !Rule.ManaReplenish && !Rule.ExperiencePercent && !Rule.SkillExpPercent))
 			Rule.MaxDuration = max(Rule.MaxDuration, 365 * 86400);
-		Rule.OfflineTime = nOffline == 1;
+		Rule.OfflineTime = nOffline == 1 || nOffline == 3;
 		Rule.Loaded = TRUE;
 		if (m_ItemBuffRules[nId].Loaded)
 			return FALSE;
