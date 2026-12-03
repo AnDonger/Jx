@@ -150,6 +150,18 @@ struct GAME_NPC_POSITION_SYNC
 static_assert(sizeof(GAME_NPC_POSITION_SYNC) == 24, "F3 forced position sync");
 static_assert(offsetof(GAME_NPC_POSITION_SYNC, PositionSyncToken) == 20, "F3 echoed token");
 
+struct GAME_TIMED_SYNC_END
+{
+	BYTE ProtocolType;
+	DWORD TimeBase;
+	DWORD TimeOffset;
+	BYTE Mode;
+	DWORD ModeValue;
+};
+
+static_assert(sizeof(GAME_TIMED_SYNC_END) == 14, "43 timed sync end");
+static_assert(offsetof(GAME_TIMED_SYNC_END, ModeValue) == 10, "43 mode value offset");
+
 struct GAME_NPC_SYNC
 {
 	BYTE ProtocolType;
@@ -184,6 +196,7 @@ struct GAME_NPC_SYNC
 	WORD SnapshotY;
 	BYTE SnapshotHigh;
 	BYTE unknown_9;
+	DWORD unknown_10; // 2026-12-03: message offset 0x3F, zero in the observed sessions.
 	char m_szName[35]; // NUL name, zero state flag, empty NUL title.
 };
 
@@ -1055,7 +1068,8 @@ static_assert(sizeof(GAME_STATE_ATTRIBUTE) == 52, "92 state attribute");
 static_assert(sizeof(GAME_OBJECT_ADD_SYNC) - 80 == 39, "4F object prefix");
 
 static_assert(sizeof(GAME_WORLD_SYNC) == 26, "49 map sync");
-static_assert(sizeof(GAME_NPC_SYNC) - 35 == 63, "4C entity prefix");
+static_assert(offsetof(GAME_NPC_SYNC, unknown_10) == 63, "4C additional field");
+static_assert(offsetof(GAME_NPC_SYNC, m_szName) == 67, "4C entity prefix");
 static_assert(sizeof(GAME_PLAYER_SYNC) == 26, "4A appearance");
 static_assert(sizeof(GAME_PLAYER_NORMAL_SYNC) == 25, "4B appearance");
 static_assert(sizeof(GAME_CURPLAYER_SYNC) == 98, "44 current player");

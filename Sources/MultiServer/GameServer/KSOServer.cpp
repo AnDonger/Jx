@@ -49,6 +49,7 @@
 #endif
 
 #include <iostream>
+#include <time.h>
 //#include <strstream>
 
 #include "S3DBInterface.h"
@@ -2901,13 +2902,13 @@ BOOL KSwordOnLineSever::SendGameDataToClient(const unsigned long lnID, const int
 		{			
 			m_pGameStatus[lnID].nGameStatus = enumPlayerSyncEnd;
 		
-			BYTE	SyncEnd;
-			SyncEnd = s2c_syncend;
-#ifndef _STANDALONE
-			if (FAILED(m_pServer->PackDataToClient(lnID, &SyncEnd, sizeof(BYTE))))
-#else
-			if (!SUCCEEDED(m_pServer->PackDataToClient(lnID, &SyncEnd, sizeof(BYTE))))
-#endif
+			GAME_TIMED_SYNC_END SyncEnd = {};
+			SyncEnd.ProtocolType = s2c_syncend;
+			SyncEnd.TimeBase = (DWORD)time(NULL);
+			// Mode 0 uses these values in the observed 2026-12-03 sync-end packets.
+			SyncEnd.TimeOffset = 1082995200u;
+			SyncEnd.ModeValue = 0xFFFFFFFFu;
+			if (FAILED(m_pServer->PackDataToClient(lnID, &SyncEnd, sizeof(SyncEnd))))
 			{
 				printf("Packing failed. %d, %d, %d\n", lnID);	//[wxb 2003-7-28]
 				bRet = FALSE;

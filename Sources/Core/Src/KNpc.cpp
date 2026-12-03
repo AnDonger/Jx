@@ -4412,7 +4412,7 @@ BOOL KNpc::SendSyncData(int nClient)
 	// 蓝怪类型使用独立D2，在创建4C成功后同步。
 
 	strncpy(NpcSync.m_szName, Name, 31);
-	NpcSync.m_wLength			= sizeof(GAME_NPC_SYNC) - 1 - sizeof(NpcSync.m_szName) + strlen(NpcSync.m_szName) + 3;
+	NpcSync.m_wLength			= offsetof(GAME_NPC_SYNC, m_szName) - 1 + strlen(NpcSync.m_szName) + 3;
 
 	if (SUCCEEDED(g_pServer->PackDataToClient(nClient, (BYTE*)&NpcSync, NpcSync.m_wLength + 1)))
 	{
