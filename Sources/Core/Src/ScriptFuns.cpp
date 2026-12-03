@@ -3705,8 +3705,8 @@ int LuaQueuePlayerRebirth(Lua_State* L)
 
 static BOOL ReadInactiveSkillRange(Lua_State* L, int& nMinimum, int& nMaximum)
 {
-	return Lua_GetTopIndex(L) == 2 && ReadScriptInteger(L, 1, 1, MAX_LEVEL, &nMinimum) &&
-		ReadScriptInteger(L, 2, nMinimum, MAX_LEVEL, &nMaximum);
+	return Lua_GetTopIndex(L) == 2 && ReadScriptInteger(L, 1, 1, INT_MAX, &nMinimum) &&
+		ReadScriptInteger(L, 2, nMinimum, INT_MAX, &nMaximum);
 }
 
 static void FindInactiveSkills(KPlayer* pPlayer, int nMinimum, int nMaximum, std::vector<int>& Indices)

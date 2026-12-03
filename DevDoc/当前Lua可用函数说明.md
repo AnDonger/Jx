@@ -7262,7 +7262,7 @@ end
 | `GetRebirthCount()` | 无参数；返回角色转生次数，无角色0 | 独立于仙兽重生，存档支持0～127；当前NPC业务只开放一次。 |
 | `GetEquippedItemCount()` | 无参数；返回穿戴槽物品数量，无角色-1 | 遍历全部原装备槽，背包／仓库不计入。 |
 | `QueuePlayerRebirth(percent, innateSkill)` | 两个整数：percent为1～100；innateSkill为有效原转生技能；成功1 | 必须先在同次NPC事务成功调用`QueueTeleport`；禁止变身、道具消耗及其他成长计划并存。要求已成仙仙兽、全部装备卸下、技能槽存在，提交前再次复核。按自身基础四维各自乘percent／100向上取整，等级1、经验及未分配点0，次数加1；旧非基础技能保留等级和熟练度转未激活，指定原生转生技能激活1级。职业／任务／材料资格由NPC Lua校验。 |
-| `CountInactivePlayerSkills(minReq, maxReq)` | 两个整数，1≤minReq≤maxReq≤原等级上限；返回数量 | 只统计已转生角色保留且未激活的已学职业技能；按原需求等级筛选，排除基础和转生技能。无角色／非法范围0。 |
+| `CountInactivePlayerSkills(minReq, maxReq)` | 两个整数，1≤minReq≤maxReq≤2147483647（参数整数上限）；返回数量 | 只统计已转生角色保留且未激活的已学职业技能；按技能表需求等级筛选（支持91～180等区间），排除基础和转生技能。无角色／非法范围0。 |
 | `ActivatePlayerSkills(minReq, maxReq)` | 同上；安排成功1 | 只允许一个成长计划，不能并存传送／变身；无符合技能会失败，不扣书。保留原等级和熟练度，提交时同步技能与角色属性。 |
 | `UpgradeRebirthSkill(skillId)` | 一个有效原转生技能编号；安排成功1 | 仅转生角色；技能槽必须存在，未激活设1级，已激活加1级；不得超过原MaxLevel。提交后重算被动属性、仙兽、负重及面板，正常存档。 |
 | `QueuePlayerLevel(target)` | 一个整数2～原等级上限，且大于当前等级；安排成功1 | 仅转生角色；不能并存其他成长计划／传送／变身。提交后逐级调用原LevelUp，沿用原升级属性和newbirthexp列，最终经验0。不自行扣药。 |
@@ -7277,12 +7277,12 @@ assert(QueuePlayerRebirth(50,558) == 1)
 
 ```lua
 -- 原引用掌控技法的道具回调；取消／已全激活时不消耗。
-if CountInactivePlayerSkills(1,20) < 1 then
+if CountInactivePlayerSkills(91,180) < 1 then
     Msg2Player("没有需要激活的对应技能。")
     return
 end
 assert(ConsumeUseItem() == 1)
-assert(ActivatePlayerSkills(1,20) == 1)
+assert(ActivatePlayerSkills(91,180) == 1)
 ```
 
 纯标记IB状态的显式时长上限同图形变体放宽到365天，仅为参数及存档校验上限。省略时长仍用原表，非叠加模板依旧不能叠加；本轮封神之愿由可信Lua显式发30天，不把365天当默认发放值。物品、状态和成长计划失败时同次回滚。
