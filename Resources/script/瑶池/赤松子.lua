@@ -26,7 +26,7 @@ function dz_new()
 		return
 	end
 	CloseDialog()
-	OpenNewCompound("OnCompound")
+	OpenNewCompound("OnNewCompound")
 end
 
 function dz()
@@ -82,7 +82,7 @@ function  change()
 	end;
 end;
 -- 材料合成使用原资源表，不在脚本中另列配方、费用或精石概率。
--- 新旧窗口都回调OnCompound；回调未完成或接口报错，由服务端事务整次恢复。
+-- 新旧窗口共用事务处理；回调未完成或接口报错，由服务端整次恢复。
 
 function compound_integer(value, default)
 	if value == nil or value == "" then
@@ -95,11 +95,22 @@ function compound_integer(value, default)
 	return number
 end
 
-function compound_descriptor(text)
+function compound_item_key(genre, detail, particular)
+	return format("%d.%d.%d", genre, detail, particular)
+end
+
+function compound_descriptor(text, rule_type, script_levels)
 	if text == nil then
 		return nil
 	end
-	local first, last, genre, detail, particular, count = strfind(text, "^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+	local first, last, genre, detail, particular, count, template_level
+	if rule_type == 14 then
+		first, last, genre, detail, particular, count, template_level =
+			strfind(text, "^(0)%.(11)%.(0)%.(1)%[(%d+)%]$")
+	end
+	if first == nil then
+		first, last, genre, detail, particular, count = strfind(text, "^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+	end
 	if first == nil then
 		return nil
 	end
@@ -107,12 +118,47 @@ function compound_descriptor(text)
 	detail = compound_integer(detail)
 	particular = compound_integer(particular)
 	count = compound_integer(count)
-	-- 带品质[]、等级掩码()的装备配方另有流程，不能混作材料合成。
-	if (genre ~= 3 and genre ~= 6) or detail == nil or particular == nil or
-		count == nil or count < 1 or count > 100000 then
+	if detail == nil or particular == nil or count == nil or count < 1 or count > 100000 then
 		return nil
 	end
-	return {Genre=genre, Detail=detail, Particular=particular, Count=count}
+
+	local level
+	if genre == 3 then
+		level = 0
+	elseif genre == 6 and rule_type == 6 then
+		level = script_levels[compound_item_key(genre, detail, particular)]
+	elseif genre == 0 and count == 1 then
+		if rule_type == 6 and detail == 14 then
+			level = 1
+		elseif rule_type == 14 and detail == 11 then
+			level = compound_integer(template_level)
+		end
+	end
+	if level == nil or level < 0 then
+		return nil
+	end
+	return {Genre=genre, Detail=detail, Particular=particular, Count=count, Level=level}
+end
+
+function compound_script_levels(rows)
+	local levels = {}
+	for row = 2, getn(rows) do
+		local data = rows[row]
+		local genre = compound_integer(data[2])
+		local detail = compound_integer(data[3])
+		local particular = compound_integer(data[4])
+		local level = compound_integer(data[12], 1)
+		if genre == 6 and detail ~= nil and particular ~= nil and level ~= nil then
+			local key = compound_item_key(genre, detail, particular)
+			if levels[key] == nil then
+				levels[key] = level
+			elseif levels[key] ~= level then
+				-- 旧配方不写脚本道具等级；同一身份有多档时不能猜测。
+				levels[key] = -1
+			end
+		end
+	end
+	return levels
 end
 
 function compound_load_rules()
@@ -123,21 +169,28 @@ function compound_load_rules()
 	local base = format("\\settings\\item\\%03d\\", version)
 	local source = ReadTabFile(base.."装备合成规则表.txt")
 	local money = ReadTabFile(base.."装备合成金钱需求.txt")
-	if source == nil or money == nil or getn(source) ~= getn(money) then
+	local scripts = ReadTabFile(base.."magicscript.txt")
+	if source == nil or money == nil or scripts == nil or getn(source) ~= getn(money) then
 		WriteLog("赤松子：原始合成规则或费用表加载失败。")
 		return nil
 	end
 	local rules = {}
+	local script_levels = compound_script_levels(scripts)
 	for row = 2, getn(source) do
 		local data = source[row]
 		local skill = compound_integer(data[15])
-		if tonumber(data[16]) == 6 and skill ~= nil and skill <= 1 and tonumber(data[18]) == -1 then
+		local rule_type = tonumber(data[16])
+		local profession = tonumber(data[18])
+		if (rule_type == 6 or rule_type == 14) and skill ~= nil and skill <= 1 and
+			(profession == -1 or profession == 0 or profession == 1 or profession == 2) then
 			local rule = {}
 			rule.ID = compound_integer(data[1])
+			rule.Type = rule_type
+			rule.Profession = profession
 			rule.SourceCount = compound_integer(data[3])
 			rule.Rate = compound_integer(data[17])
 			rule.Money = compound_integer(money[row][2], 0)
-			rule.Target = compound_descriptor(data[14])
+			rule.Target = compound_descriptor(data[14], rule_type, script_levels)
 			local valid = rule.ID ~= nil and rule.ID > 0 and tonumber(money[row][1]) == rule.ID and
 				rule.SourceCount ~= nil and rule.SourceCount >= 1 and rule.SourceCount <= 9 and
 				rule.Rate ~= nil and rule.Rate <= 100 and rule.Money ~= nil and rule.Target ~= nil
@@ -146,7 +199,7 @@ function compound_load_rules()
 				for column = 1, 10 do
 					local text = data[3 + column]
 					if column <= rule.SourceCount then
-						rule.Sources[column] = compound_descriptor(text)
+						rule.Sources[column] = compound_descriptor(text, rule_type, script_levels)
 						if rule.Sources[column] == nil then
 							valid = nil
 						end
@@ -171,6 +224,7 @@ end
 
 function compound_match(rule, items)
 	local consume = {}
+	local transform_slot
 	for index = 1, getn(items) do
 		consume[index] = 0
 	end
@@ -180,8 +234,11 @@ function compound_match(rule, items)
 		for slot = 1, getn(items) do
 			local item = items[slot]
 			if left > 0 and item.Genre == source.Genre and item.Detail == source.Detail and
-				item.Particular == source.Particular and item.Level == 0 then
+				item.Particular == source.Particular and item.Level == source.Level then
 				local take = min(item.Count - consume[slot], left)
+				if rule.Type == 14 and source.Genre == 0 and take == 1 then
+					transform_slot = slot
+				end
 				consume[slot] = consume[slot] + take
 				left = left - take
 			end
@@ -196,7 +253,7 @@ function compound_match(rule, items)
 			return nil
 		end
 	end
-	return consume
+	return consume, transform_slot
 end
 
 function compound_can_start()
@@ -209,6 +266,14 @@ function compound_can_start()
 end
 
 function OnCompound()
+	compound_execute(nil)
+end
+
+function OnNewCompound()
+	compound_execute(1)
+end
+
+function compound_execute(new_window)
 	if compound_can_start() ~= 1 then
 		return
 	end
@@ -218,12 +283,17 @@ function OnCompound()
 		return
 	end
 	local rule = nil
-	local consume = nil
+	local consume, transform_slot
+	local profession = GetPlayerType()
 	for index = 1, getn(rules) do
-		consume = compound_match(rules[index], items)
-		if consume ~= nil then
-			rule = rules[index]
-			break
+		local candidate = rules[index]
+		if (new_window or (candidate.Type == 6 and candidate.Target.Genre ~= 0 and candidate.Profession == -1)) and
+			(candidate.Profession == -1 or candidate.Profession == profession) then
+			consume, transform_slot = compound_match(candidate, items)
+			if consume ~= nil then
+				rule = candidate
+				break
+			end
 		end
 	end
 	if rule == nil or GetCash() < rule.Money then
@@ -239,7 +309,7 @@ function OnCompound()
 	end
 	local success = random(1, 100) <= rule.Rate
 	for slot = 1, getn(items) do
-		if DelSelectedItem(slot, consume[slot]) ~= 1 then
+		if (slot ~= transform_slot or not success) and DelSelectedItem(slot, consume[slot]) ~= 1 then
 			return
 		end
 	end
@@ -249,7 +319,11 @@ function OnCompound()
 	local result = 0
 	if success then
 		local target = rule.Target
-		if AddNormalItem(target.Genre, target.Detail, target.Particular, 0, 0, 0,
+		if transform_slot ~= nil then
+			if TransformSelectedEquipment(transform_slot, target.Particular, target.Level, bound, binding_mode) ~= 1 then
+				return
+			end
+		elseif AddNormalItem(target.Genre, target.Detail, target.Particular, target.Level, 0, 0,
 			{Count=target.Count, Bound=bound, BindingMode=binding_mode}) ~= 1 then
 			return
 		end
