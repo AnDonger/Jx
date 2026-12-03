@@ -1324,8 +1324,10 @@ BOOL KItemList::EnoughAttrib(void* pAttrib)
 			return FALSE;
 		}
 		break;
+	case 305: // Current equipment templates store the raw requirelevel_newbirth ID.
 	case CURRENT_MAGIC_ATTRIB_TAG + 305:
-		if (Player[m_PlayerIdx].m_nRebirthCount < pData->nValue[0])
+		if (Player[m_PlayerIdx].m_nRebirthCount <= 0 ||
+			Npc[Player[m_PlayerIdx].m_nIndex].m_Level < pData->nValue[0])
 			return FALSE;
 		break;
 	case magic_requiremenpai:

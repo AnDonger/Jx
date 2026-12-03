@@ -5146,7 +5146,7 @@ void	KNpc::SetSeries(int nSeries)
 }
 
 #ifdef _SERVER
-// Replay active timed states after the client acknowledges login initialization.
+// Replay active states needed by the client after it acknowledges login initialization.
 // Stored state attributes are inverse values for removal; sending must not reapply them.
 void KNpc::SyncStateSkillEffects()
 {
@@ -5159,8 +5159,23 @@ void KNpc::SyncStateSkillEffects()
 	for (KStateNode* pNode = (KStateNode*)m_StateSkillList.GetHead(); pNode;
 		pNode = (KStateNode*)pNode->GetNext())
 	{
-		if (pNode->m_LeftTime <= 0 || pNode->m_SkillID <= 0 || pNode->m_SkillID >= MAX_SKILL ||
+		if (pNode->m_SkillID <= 0 || pNode->m_SkillID >= MAX_SKILL ||
 			pNode->m_Level <= 0 || pNode->m_Level >= MAX_SKILLLEVEL)
+			continue;
+		// Permanent equipment-level reduction is also used by the client's equip checks.
+		BOOL bSync = pNode->m_LeftTime > 0;
+		if (pNode->m_LeftTime == -1)
+		{
+			for (int i = 0; i < MAX_SKILL_STATE; i++)
+			{
+				if (pNode->m_State[i].nAttribType == CURRENT_MAGIC_ATTRIB_TAG + 304)
+				{
+					bSync = TRUE;
+					break;
+				}
+			}
+		}
+		if (!bSync)
 			continue;
 		GAME_STATE_EFFECT_SYNC Sync;
 		memset(&Sync, 0, sizeof(Sync));
