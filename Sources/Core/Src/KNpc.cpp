@@ -5162,20 +5162,9 @@ void KNpc::SyncStateSkillEffects()
 		if (pNode->m_SkillID <= 0 || pNode->m_SkillID >= MAX_SKILL ||
 			pNode->m_Level <= 0 || pNode->m_Level >= MAX_SKILLLEVEL)
 			continue;
-		// Permanent equipment-level reduction is also used by the client's equip checks.
-		BOOL bSync = pNode->m_LeftTime > 0;
-		if (pNode->m_LeftTime == -1)
-		{
-			for (int i = 0; i < MAX_SKILL_STATE; i++)
-			{
-				if (pNode->m_State[i].nAttribType == CURRENT_MAGIC_ATTRIB_TAG + 304)
-				{
-					bSync = TRUE;
-					break;
-				}
-			}
-		}
-		if (!bSync)
+		// The client does not reconstruct permanent passives from the learned-skill list.
+		// Replay their inverse removal values just like timed states, without recasting.
+		if (pNode->m_LeftTime != -1 && pNode->m_LeftTime <= 0)
 			continue;
 		GAME_STATE_EFFECT_SYNC Sync;
 		memset(&Sync, 0, sizeof(Sync));

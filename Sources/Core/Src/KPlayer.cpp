@@ -109,6 +109,8 @@ void	KPlayer::Release()
 	m_SelectedTargetStates.clear();
 	m_dwLastCampChangeTime = 0;
 	m_nSyncedAttackSpeed = m_nSyncedCastSpeed = -32768;
+	m_wProfileLeftSkill = 1;
+	m_wProfileRightSkill = 0;
 	m_nSyncedLifeMax = m_nSyncedManaMax = -1;
 	ZeroMemory(&m_Pet, sizeof(m_Pet));
 	ZeroMemory(&m_InventoryExpansion, sizeof(m_InventoryExpansion));
@@ -1063,7 +1065,7 @@ BOOL KPlayer::SendSyncData(int &nStep, unsigned int &nParam)
 		bRet = SyncReputation() && m_cTask.SyncNotes(m_nPlayerIndex);
 		break;
 	case STEP_SYNC_END:
-		SendPetSyncData(m_nNetConnectIdx, TRUE);
+		// Pet initialization follows the client-ready acknowledgement and passive states.
 		bRet = TRUE;
 		break;
 	}
@@ -1590,6 +1592,125 @@ void KPlayer::ChangePKCamp(BYTE Camp)
 static WORD CharacterDetailValue(int Value)
 {
 	return (WORD)(Value < 0 ? 0 : (Value > 65535 ? 65535 : Value));
+}
+
+void KPlayer::SetPublicProfileSkills(WORD wLeftSkill, WORD wRightSkill)
+{
+	if (m_nIndex <= 0 || m_nIndex >= MAX_NPC)
+		return;
+
+	KSkillList& Skills = Npc[m_nIndex].m_SkillList;
+	if (wLeftSkill <= 1 || (Skills.IsPlayerSkillLearned(wLeftSkill) &&
+		g_SkillManager.GetSkill(wLeftSkill, Skills.GetCurrentLevel(wLeftSkill))))
+		m_wProfileLeftSkill = wLeftSkill;
+	if (wRightSkill <= 1 || (Skills.IsPlayerSkillLearned(wRightSkill) &&
+		g_SkillManager.GetSkill(wRightSkill, Skills.GetCurrentLevel(wRightSkill))))
+		m_wProfileRightSkill = wRightSkill;
+}
+
+static void FillPublicProfileCombat(KNpc& Hero, WORD wSkillId, GAME_PUBLIC_PROFILE_COMBAT& Combat)
+{
+	Combat.Accuracy = 0xffff;
+	if (!wSkillId || (wSkillId != 1 && !Hero.m_SkillList.IsPlayerSkillLearned(wSkillId)))
+		return;
+
+	int nLevel = wSkillId == 1 ? 1 : Hero.m_SkillList.GetCurrentLevel(wSkillId);
+	if (nLevel <= 0)
+		return;
+
+	ISkill* pSkill = g_SkillManager.GetSkill(wSkillId, nLevel);
+	if (!pSkill)
+		return;
+	const int nStyle = pSkill->GetSkillStyle();
+	if (nStyle != SKILL_SS_Attack && nStyle != SKILL_SS_Missles &&
+		nStyle != SKILL_SS_Melee && nStyle != SKILL_SS_InitiativeNpcState)
+		return;
+	const KSkill* pAttack = static_cast<const KSkill*>(pSkill);
+	if (pAttack->IsAura() || !pAttack->IsTargetEnemy())
+		return;
+
+	KMagicAttrib Damage[MAX_MISSLE_DAMAGEATTRIB] = {};
+	pAttack->BuildDamageAttribs(Hero.m_Index, Damage, TRUE);
+	int nDamageMin = 0;
+	int nDamageMax = 0;
+	for (int i = 2; i <= 8; ++i)
+	{
+		if (i == 6) // Poison uses damage and interval rather than a min/max pair.
+			continue;
+		nDamageMin += Damage[i].nValue[0];
+		nDamageMax += Damage[i].nValue[2];
+	}
+	if (nDamageMin <= 0 && nDamageMax <= 0)
+		return;
+
+	Combat.Accuracy = (WORD)min(65534, max(0, Damage[0].nValue[0]));
+	Combat.DamageMin = CharacterDetailValue(nDamageMin);
+	Combat.DamageMax = CharacterDetailValue(nDamageMax);
+	Combat.ColdMin = CharacterDetailValue(Damage[3].nValue[0]);
+	Combat.ColdMax = CharacterDetailValue(Damage[3].nValue[2]);
+	Combat.FireMin = CharacterDetailValue(Damage[4].nValue[0]);
+	Combat.FireMax = CharacterDetailValue(Damage[4].nValue[2]);
+	Combat.LightningMin = CharacterDetailValue(Damage[5].nValue[0]);
+	Combat.LightningMax = CharacterDetailValue(Damage[5].nValue[2]);
+	Combat.EarthMin = CharacterDetailValue(Damage[8].nValue[0]);
+	Combat.EarthMax = CharacterDetailValue(Damage[8].nValue[2]);
+}
+
+void KPlayer::SendPublicProfile(const char* pszName)
+{
+	if (!g_pServer || m_nNetConnectIdx < 0 || !m_bFinishLoading || m_bExchangeServer ||
+		m_nIndex <= 0 || m_nIndex >= MAX_NPC ||
+		!pszName || !pszName[0] || !memchr(pszName, 0, 32))
+		return;
+
+	const KNpc& Viewer = Npc[m_nIndex];
+	if (Viewer.m_SubWorldIndex < 0 || Viewer.m_SubWorldIndex >= MAX_SUBWORLD)
+		return;
+	const KSubWorld& World = SubWorld[Viewer.m_SubWorldIndex];
+	if (!World.m_Region || Viewer.m_RegionIndex < 0 || Viewer.m_RegionIndex >= World.m_nTotalRegion)
+		return;
+
+	int nTarget = PlayerSet.FindOnlinePlayerByName(pszName);
+	if (nTarget <= 0 || nTarget >= MAX_PLAYER || nTarget == m_nPlayerIndex)
+		return;
+	KPlayer& Target = Player[nTarget];
+	if (!Target.m_bFinishLoading || Target.m_bExchangeServer || Target.m_nNetConnectIdx < 0 ||
+		Target.m_nIndex <= 0 || Target.m_nIndex >= MAX_NPC)
+		return;
+	KNpc& Hero = Npc[Target.m_nIndex];
+	if (Hero.m_SubWorldIndex != Viewer.m_SubWorldIndex || !CheckPlayerAround(nTarget))
+		return;
+
+	GAME_PUBLIC_PROFILE_SYNC Packet = {};
+	Packet.ProtocolType = 0xF8;
+	Packet.Length = sizeof(Packet) - 1;
+	Packet.SubType = 0x41;
+	g_StrCpyLen(Packet.Name, Target.m_PlayerName, sizeof(Packet.Name));
+	Target.m_cTong.GetTongName(Packet.Guild);
+	Packet.Sex = (BYTE)Hero.m_nSex;
+	Packet.Rebirth = Target.m_nRebirthCount > 0;
+	Packet.Profession = (BYTE)Hero.m_Series;
+	Packet.Level = CharacterDetailValue(Hero.m_Level);
+	Packet.Portrait = Target.m_btPortrait;
+	Packet.Strength = Target.m_nCurStrength;
+	Packet.Dexterity = Target.m_nCurDexterity;
+	Packet.Constitution = Target.m_nCurVitality;
+	Packet.Intelligence = Target.m_nCurEngergy;
+	Packet.MoveSpeedPercent = Hero.m_CurrentAdditionalAttrib[GetCurrentMagicAttribId(magic_fastwalkrun_p)];
+	Packet.WeaponSpeedPercent = Hero.m_CurrentAttackSpeed;
+	Packet.CastSpeedPercent = Hero.m_CurrentCastSpeed;
+	Packet.Defense = Hero.m_CurrentExDefend;
+	Packet.Dodge = Hero.m_CurrentDefend;
+	Packet.CriticalPercent = Hero.m_CurrentDeadlyStrike;
+	Packet.ColdResist = min(Hero.m_CurrentColdResist, Hero.m_CurrentColdResistMax);
+	Packet.LightningResist = min(Hero.m_CurrentLightResist, Hero.m_CurrentLightResistMax);
+	Packet.EarthResist = min(Hero.m_CurrentEarthResist, Hero.m_CurrentEarthResistMax);
+	Packet.FireResist = min(Hero.m_CurrentFireResist, Hero.m_CurrentFireResistMax);
+
+	FillPublicProfileCombat(Hero, Target.m_wProfileLeftSkill, Packet.Left);
+	FillPublicProfileCombat(Hero, Target.m_wProfileRightSkill, Packet.Right);
+
+	g_pServer->PackDataToClient(m_nNetConnectIdx, &Packet, sizeof(Packet));
 }
 
 void KPlayer::SendCharacterDetails(const char* pszName)
@@ -2483,32 +2604,7 @@ void	KPlayer::LevelUp()
 	}
 	//	Npc[m_nIndex].ResetLifeReplenish();
 	
-	// 处理各种抗性的变化 火、冰、毒、电、物理
-	Npc[m_nIndex].m_FireResist				= PlayerSet.m_cLevelAdd.GetFireResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	// 当前等级成长表无土抗成长列，玩家基础土抗为0，不继承NPC模板抗性。
-	Npc[m_nIndex].m_EarthResist = 0;
-	Npc[m_nIndex].m_CurrentEarthResist = 0;
-	Npc[m_nIndex].m_CurrentFireResist		= Npc[m_nIndex].m_FireResist;
-	Npc[m_nIndex].m_ColdResist				= PlayerSet.m_cLevelAdd.GetColdResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	Npc[m_nIndex].m_CurrentColdResist		= Npc[m_nIndex].m_ColdResist;
-	Npc[m_nIndex].m_PoisonResist			= PlayerSet.m_cLevelAdd.GetPoisonResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	Npc[m_nIndex].m_CurrentPoisonResist		= Npc[m_nIndex].m_PoisonResist;
-	Npc[m_nIndex].m_LightResist				= PlayerSet.m_cLevelAdd.GetLightResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	Npc[m_nIndex].m_CurrentLightResist		= Npc[m_nIndex].m_LightResist;
-	Npc[m_nIndex].m_PhysicsResist			= PlayerSet.m_cLevelAdd.GetPhysicsResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	Npc[m_nIndex].m_CurrentPhysicsResist	= Npc[m_nIndex].m_PhysicsResist;
-	Npc[m_nIndex].m_FireResistMax			= BASE_FIRE_RESIST_MAX;
-	Npc[m_nIndex].m_EarthResistMax = BASE_FIRE_RESIST_MAX;
-	Npc[m_nIndex].m_CurrentEarthResistMax = Npc[m_nIndex].m_EarthResistMax;
-	Npc[m_nIndex].m_ColdResistMax			= BASE_COLD_RESIST_MAX;
-	Npc[m_nIndex].m_PoisonResistMax			= BASE_POISON_RESIST_MAX;
-	Npc[m_nIndex].m_LightResistMax			= BASE_LIGHT_RESIST_MAX;
-	Npc[m_nIndex].m_PhysicsResistMax		= BASE_PHYSICS_RESIST_MAX;
-	Npc[m_nIndex].m_CurrentFireResistMax	= Npc[m_nIndex].m_FireResistMax;
-	Npc[m_nIndex].m_CurrentColdResistMax	= Npc[m_nIndex].m_ColdResistMax;
-	Npc[m_nIndex].m_CurrentPoisonResistMax	= Npc[m_nIndex].m_PoisonResistMax;
-	Npc[m_nIndex].m_CurrentLightResistMax	= Npc[m_nIndex].m_LightResistMax;
-	Npc[m_nIndex].m_CurrentPhysicsResistMax	= Npc[m_nIndex].m_PhysicsResistMax;
+	SetBaseResistData();
 
 	int nOldCurCamp = Npc[m_nIndex].m_CurrentCamp;
 	// 根据装备、技能信息更新当前数据
@@ -4527,6 +4623,7 @@ void KPlayer::SendEquipItemInfo(int nTargetPlayer)
 	Sync.NpcID = Npc[m_nIndex].m_dwID;
 	Sync.Portrait = m_btPortrait;
 	Sync.PlayerSeries = (BYTE)Npc[m_nIndex].m_Series;
+	Sync.Sex = (BYTE)Npc[m_nIndex].m_nSex;
 	g_StrCpyLen(Sync.PlayerName, m_PlayerName, sizeof(Sync.PlayerName));
 	for (int nPart = 0; nPart < itempart_num; nPart++)
 	{
@@ -4540,9 +4637,16 @@ void KPlayer::SendEquipItemInfo(int nTargetPlayer)
 		Target.Genre = (BYTE)Source.GetGenre();
 		Target.Detail = (WORD)Source.GetDetailType();
 		Target.Particular = (WORD)Source.GetParticular();
-		Target.Series = (BYTE)Source.GetSeries();
+		// A0 uses the template classification to choose fixed versus random attributes.
+		// The owning client's newer item generator reads this value from the template.
+		const KBASICPROP_EQUIPMENT* pTemplate = Source.GetGenre() == item_equip ?
+			ItemGen.GetEquipmentTemplate(Source.GetDetailType(), Source.GetParticular(),
+				Source.GetLevel(), Source.m_GeneratorParam.nVersion) : NULL;
+		Target.Series = (BYTE)(pTemplate ? pTemplate->m_nSeries : Source.GetSeries());
 		Target.Level = (BYTE)Source.GetLevel();
-		Target.GenerationFlags = Source.m_btGenerationFlags;
+		// Bit 0 selects random basic ranges in the A0 client generator.
+		Target.GenerationFlags = (BYTE)((Source.m_btGenerationFlags & ~1) |
+			(Source.m_GeneratorParam.nLuck ? 1 : 0));
 		Target.Version = Source.m_GeneratorParam.nVersion;
 		Target.RandomSeed = Source.m_GeneratorParam.uRandomSeed;
 		Target.UpgradeData = Source.m_dwUpgradeData;
@@ -4817,6 +4921,7 @@ void	KPlayer::LaunchPlayer()
 	// Send the first UI state snapshot only after c2s_syncend.
 	m_bClientSyncReady = TRUE;
 	Npc[m_nIndex].SyncStateSkillEffects();
+	SendPetSyncData(m_nNetConnectIdx, TRUE);
 }
 #endif
 
@@ -5931,32 +6036,7 @@ void	KPlayer::s2cLevelUp(BYTE* pMsg)
 	Npc[m_nIndex].m_CurrentStaminaMax = Npc[m_nIndex].m_StaminaMax;
 	Npc[m_nIndex].m_CurrentManaMax = Npc[m_nIndex].m_ManaMax;
 	
-	// 处理各种抗性的变化 火、冰、毒、电、物理
-	Npc[m_nIndex].m_FireResist				= PlayerSet.m_cLevelAdd.GetFireResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	// 当前等级成长表无土抗成长列，玩家基础土抗为0，不继承NPC模板抗性。
-	Npc[m_nIndex].m_EarthResist = 0;
-	Npc[m_nIndex].m_CurrentEarthResist = 0;
-	Npc[m_nIndex].m_CurrentFireResist		= Npc[m_nIndex].m_FireResist;
-	Npc[m_nIndex].m_ColdResist				= PlayerSet.m_cLevelAdd.GetColdResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	Npc[m_nIndex].m_CurrentColdResist		= Npc[m_nIndex].m_ColdResist;
-	Npc[m_nIndex].m_PoisonResist			= PlayerSet.m_cLevelAdd.GetPoisonResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	Npc[m_nIndex].m_CurrentPoisonResist		= Npc[m_nIndex].m_PoisonResist;
-	Npc[m_nIndex].m_LightResist				= PlayerSet.m_cLevelAdd.GetLightResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	Npc[m_nIndex].m_CurrentLightResist		= Npc[m_nIndex].m_LightResist;
-	Npc[m_nIndex].m_PhysicsResist			= PlayerSet.m_cLevelAdd.GetPhysicsResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	Npc[m_nIndex].m_CurrentPhysicsResist	= Npc[m_nIndex].m_PhysicsResist;
-	Npc[m_nIndex].m_FireResistMax			= BASE_FIRE_RESIST_MAX;
-	Npc[m_nIndex].m_EarthResistMax = BASE_FIRE_RESIST_MAX;
-	Npc[m_nIndex].m_CurrentEarthResistMax = Npc[m_nIndex].m_EarthResistMax;
-	Npc[m_nIndex].m_ColdResistMax			= BASE_COLD_RESIST_MAX;
-	Npc[m_nIndex].m_PoisonResistMax			= BASE_POISON_RESIST_MAX;
-	Npc[m_nIndex].m_LightResistMax			= BASE_LIGHT_RESIST_MAX;
-	Npc[m_nIndex].m_PhysicsResistMax		= BASE_PHYSICS_RESIST_MAX;
-	Npc[m_nIndex].m_CurrentFireResistMax	= Npc[m_nIndex].m_FireResistMax;
-	Npc[m_nIndex].m_CurrentColdResistMax	= Npc[m_nIndex].m_ColdResistMax;
-	Npc[m_nIndex].m_CurrentPoisonResistMax	= Npc[m_nIndex].m_PoisonResistMax;
-	Npc[m_nIndex].m_CurrentLightResistMax	= Npc[m_nIndex].m_LightResistMax;
-	Npc[m_nIndex].m_CurrentPhysicsResistMax	= Npc[m_nIndex].m_PhysicsResistMax;
+	SetBaseResistData();
 	
 	int nOldCurCamp = Npc[m_nIndex].m_CurrentCamp;
 	// 根据装备、技能信息更新当前数据
@@ -6497,14 +6577,14 @@ void	KPlayer::SetBaseDefence()
 
 void	KPlayer::SetBaseResistData()
 {
-	Npc[m_nIndex].m_FireResist			= PlayerSet.m_cLevelAdd.GetFireResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	// 当前等级成长表无土抗成长列，玩家基础土抗为0，不继承NPC模板抗性。
+	// 当前客户端702140将角色基础抗性全部设为0，等级不再附加旧五行抗性。
+	Npc[m_nIndex].m_FireResist = 0;
 	Npc[m_nIndex].m_EarthResist = 0;
 	Npc[m_nIndex].m_CurrentEarthResist = 0;
-	Npc[m_nIndex].m_ColdResist			= PlayerSet.m_cLevelAdd.GetColdResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	Npc[m_nIndex].m_PoisonResist		= PlayerSet.m_cLevelAdd.GetPoisonResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	Npc[m_nIndex].m_LightResist			= PlayerSet.m_cLevelAdd.GetLightResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
-	Npc[m_nIndex].m_PhysicsResist		= PlayerSet.m_cLevelAdd.GetPhysicsResist(Npc[m_nIndex].m_Series, Npc[m_nIndex].m_Level);
+	Npc[m_nIndex].m_ColdResist = 0;
+	Npc[m_nIndex].m_PoisonResist = 0;
+	Npc[m_nIndex].m_LightResist = 0;
+	Npc[m_nIndex].m_PhysicsResist = 0;
 	Npc[m_nIndex].m_FireResistMax		= BASE_FIRE_RESIST_MAX;
 	Npc[m_nIndex].m_EarthResistMax = BASE_FIRE_RESIST_MAX;
 	Npc[m_nIndex].m_CurrentEarthResistMax = Npc[m_nIndex].m_EarthResistMax;
@@ -7430,11 +7510,8 @@ void KPlayer::SendImmortalPetData(int nClient, BOOL bFull)
 	if (IsPetPromote())
 	{
 		Current = m_Pet.Immortal;
-		int nPercent = GetPetAttributePercent();
-		Current.Strength = Current.Strength * nPercent / 100;
-		Current.Dexterity = Current.Dexterity * nPercent / 100;
-		Current.Constitution = Current.Constitution * nPercent / 100;
-		Current.Intellect = Current.Intellect * nPercent / 100;
+		// The client applies mastery (306) to these raw pet attributes itself.
+		// Sending already scaled values would apply the percentage twice.
 		if (!m_Pet.Released || !m_Pet.Honor)
 			Current.Strength = Current.Dexterity = Current.Constitution = Current.Intellect = 0;
 	}

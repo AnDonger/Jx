@@ -848,6 +848,15 @@ bool CoreServerShell::CheckProtocolSize(const char* pChar, int nSize)
 			return false;
 		if ((BYTE)pChar[3] == 0x13)
 			return nSize == 5 && (BYTE)pChar[4] <= 2;
+		if ((BYTE)pChar[3] == 0x2C)
+			return nSize == sizeof(GAME_MOUSE_SKILLS_COMMAND);
+		if ((BYTE)pChar[3] == 0x2D)
+		{
+			if (nSize != sizeof(GAME_CHARACTER_DETAILS_COMMAND))
+				return false;
+			const GAME_CHARACTER_DETAILS_COMMAND* pQuery = (const GAME_CHARACTER_DETAILS_COMMAND*)pChar;
+			return pQuery->Name[0] && memchr(pQuery->Name, 0, sizeof(pQuery->Name));
+		}
 		if ((BYTE)pChar[3] == 0x34)
 			return nSize == sizeof(GAME_CHARACTER_DETAILS_COMMAND);
 		if ((BYTE)pChar[3] == 0x0B)

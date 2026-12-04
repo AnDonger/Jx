@@ -151,6 +151,7 @@ public:
 #ifdef _SERVER
 	unsigned long		GetSkillLevelUpScriptId()const{return m_dwSkillLevelUpScriptID;};
 	KMissleMagicAttribsData* CreateMissleMagicAttribsData(int nLauncher)const;
+	BOOL BuildDamageAttribs(int nLauncher, KMagicAttrib* pDamageAttribs, BOOL bProfilePreview = FALSE) const;
 #endif
 
 #ifndef _SERVER

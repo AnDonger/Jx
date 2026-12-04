@@ -506,6 +506,8 @@ public:
 	void SyncEquipmentAttributes();
 	int m_nSyncedAttackSpeed;
 	int m_nSyncedCastSpeed;
+	WORD m_wProfileLeftSkill;
+	WORD m_wProfileRightSkill;
 	int m_nSyncedLifeMax;
 	int m_nSyncedManaMax;
 	struct TargetStateSnapshot
@@ -558,6 +560,8 @@ public:
 	void UpdatePKCampForLevel(BOOL bSync);
 	void ChangePKCamp(BYTE Camp);
 	void SendCharacterDetails(const char* pszName);
+	void SetPublicProfileSkills(WORD wLeftSkill, WORD wRightSkill);
+	void SendPublicProfile(const char* pszName);
 	void			SetPK(BYTE* pProtocol);					// 收到客户端请求设定PK状态
 	void			SendFactionData(BYTE* pProtocol);		// 收到客户端请求获得门派数据
 	void			ServerSendChat(BYTE* pProtocol);		// 收到客户端发来的聊天语句

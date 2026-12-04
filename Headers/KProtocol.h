@@ -2738,7 +2738,7 @@ typedef struct
 	BYTE unknown_09[17];
 	char unknown_name_26[18];
 	GAME_VIEW_EQUIP_RECORD Equipment[13];
-	BYTE unknown_3931;
+	BYTE Sex;
 	char PlayerName[32];
 	char unknown_name_3964[32];
 	GAME_VIEW_PET_SUMMARY Pet;
@@ -3381,6 +3381,70 @@ struct GAME_CHARACTER_DETAILS_SYNC
 };
 static_assert(sizeof(GAME_CHARACTER_DETAILS_COMMAND) == 36, "character details request size");
 static_assert(sizeof(GAME_CHARACTER_DETAILS_SYNC) == 140, "character details response size");
+
+// Current client B8/2C reports both mouse skill selections.
+struct GAME_MOUSE_SKILLS_COMMAND
+{
+	BYTE ProtocolType;
+	WORD Length;
+	BYTE SubType;
+	WORD LeftSkillId;
+	WORD RightSkillId;
+};
+static_assert(sizeof(GAME_MOUSE_SKILLS_COMMAND) == 8, "mouse skills request size");
+
+// Read-only inspection: B8/2D uses the same name layout as B8/34.
+struct GAME_PUBLIC_PROFILE_COMBAT
+{
+	WORD Accuracy;
+	WORD DamageMin;
+	WORD DamageMax;
+	WORD ColdMin;
+	WORD ColdMax;
+	WORD LightningMin;
+	WORD LightningMax;
+	WORD EarthMin;
+	WORD EarthMax;
+	WORD FireMin;
+	WORD FireMax;
+};
+
+struct GAME_PUBLIC_PROFILE_SYNC
+{
+	BYTE ProtocolType;
+	WORD Length;
+	BYTE SubType;
+	char Name[32];
+	char Title[17];
+	char Guild[32];
+	BYTE Sex;
+	BYTE Rebirth;
+	BYTE Profession;
+	WORD Level;
+	WORD Portrait;
+	int Strength;
+	int Dexterity;
+	int Constitution;
+	int Intelligence;
+	int MoveSpeedPercent;
+	int WeaponSpeedPercent;
+	int CastSpeedPercent;
+	int Defense;
+	int Dodge;
+	int CriticalPercent;
+	int ColdResist;
+	int LightningResist;
+	int EarthResist;
+	int FireResist;
+	GAME_PUBLIC_PROFILE_COMBAT Left;
+	GAME_PUBLIC_PROFILE_COMBAT Right;
+	DWORD PowerValue;
+};
+static_assert(sizeof(GAME_PUBLIC_PROFILE_COMBAT) == 22, "public profile combat size");
+static_assert(offsetof(GAME_PUBLIC_PROFILE_COMBAT, LightningMin) == 10, "public profile lightning pair");
+static_assert(offsetof(GAME_PUBLIC_PROFILE_COMBAT, EarthMin) == 14, "public profile earth pair");
+static_assert(sizeof(GAME_PUBLIC_PROFILE_SYNC) == 196, "public profile response size");
+static_assert(offsetof(GAME_PUBLIC_PROFILE_SYNC, Sex) == 85, "public profile sex offset");
 
 extern	int	g_nProtocolSize[MAX_PROTOCOL_NUM];
 #pragma pack(pop, enter_protocol)

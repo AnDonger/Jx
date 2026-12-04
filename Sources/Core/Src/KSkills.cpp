@@ -2296,34 +2296,62 @@ KMissleMagicAttribsData* KSkill::CreateMissleMagicAttribsData(int nLauncher)  co
 	memset(pDamageAttribs, 0, sizeof(KMagicAttrib) * MAX_MISSLE_DAMAGEATTRIB);
 	pMissleMagicAttribsData->m_nDamageMagicAttribsNum = m_nDamageAttribsNum;
 	
-	//根据玩家的基本属性，确定子弹的伤害
-	if (nLauncher)
-	{
-		// AddBaseDamage applies to elemental spells as well as state-only hostile hits.
-		// Supply a missing physical slot; retain explicit formulas and spell classification.
-		KMagicAttrib BaseDamageAttribs[MAX_MISSLE_DAMAGEATTRIB];
-		KMagicAttrib* pSource = (KMagicAttrib*)m_DamageAttribs;
-		if (m_bAddBaseDamage && m_bTargetEnemy &&
-			m_DamageAttribs[2].nAttribType != magic_physicsdamage_v &&
-			m_DamageAttribs[2].nAttribType != magic_physicsenhance_p)
-		{
-			memcpy(BaseDamageAttribs, m_DamageAttribs, sizeof(BaseDamageAttribs));
-			memset(&BaseDamageAttribs[2], 0, sizeof(BaseDamageAttribs[2]));
-			BaseDamageAttribs[2].nAttribType = magic_physicsenhance_p;
-			pSource = BaseDamageAttribs;
-			pMissleMagicAttribsData->m_nDamageMagicAttribsNum++;
-		}
-		// 只有实际攻击可携带蓝怪附伤，纯状态、光环和治疗不能凭空造成伤害。
-		BOOL bAddNpcElement = m_bTargetEnemy && (m_bAddBaseDamage || m_nDamageAttribsNum > 0);
-		Npc[nLauncher].AppendSkillEffect(m_bIsPhysical, m_bIsMelee, pSource, pDamageAttribs, bAddNpcElement);
-	}
-	else
-	{
-		memcpy(pDamageAttribs, (KMagicAttrib *)m_DamageAttribs, sizeof(m_DamageAttribs));
-	}
-	
+	if (BuildDamageAttribs(nLauncher, pDamageAttribs))
+		pMissleMagicAttribsData->m_nDamageMagicAttribsNum++;
+
 	pMissleMagicAttribsData->m_pDamageMagicAttribs = pDamageAttribs;
 	return pMissleMagicAttribsData;
+}
+
+BOOL KSkill::BuildDamageAttribs(int nLauncher, KMagicAttrib* pDamageAttribs, BOOL bProfilePreview) const
+{
+	if (!nLauncher)
+	{
+		memcpy(pDamageAttribs, m_DamageAttribs, sizeof(m_DamageAttribs));
+		return FALSE;
+	}
+
+	KMagicAttrib BaseDamageAttribs[MAX_MISSLE_DAMAGEATTRIB];
+	const KMagicAttrib* pSource = m_DamageAttribs;
+	const BOOL bAddBasePhysical = m_bAddBaseDamage && m_bTargetEnemy &&
+		m_DamageAttribs[2].nAttribType != magic_physicsdamage_v &&
+		m_DamageAttribs[2].nAttribType != magic_physicsenhance_p;
+	if (bAddBasePhysical)
+	{
+		memcpy(BaseDamageAttribs, m_DamageAttribs, sizeof(BaseDamageAttribs));
+		memset(&BaseDamageAttribs[2], 0, sizeof(BaseDamageAttribs[2]));
+		BaseDamageAttribs[2].nAttribType = magic_physicsenhance_p;
+		pSource = BaseDamageAttribs;
+	}
+	BOOL bAddNpcElement = m_bTargetEnemy && (m_bAddBaseDamage || m_nDamageAttribsNum > 0);
+	KNpc& Launcher = Npc[nLauncher];
+	Launcher.AppendSkillEffect(m_bIsPhysical, m_bIsMelee, (void*)pSource, pDamageAttribs, bAddNpcElement);
+	if (bProfilePreview && bAddBasePhysical && !m_bIsPhysical)
+	{
+		// The public profile includes physical bonuses on the base portion of skills such as 47.
+		const int nBonus = Launcher.m_CurrentPhysicsEnhance;
+		pDamageAttribs[2].nValue[0] += pDamageAttribs[2].nValue[0] * nBonus / 100;
+		pDamageAttribs[2].nValue[2] += pDamageAttribs[2].nValue[2] * nBonus / 100;
+	}
+	if (bProfilePreview && m_bAddBaseDamage && m_bTargetEnemy)
+	{
+		// The status panel includes the weapon's elemental damage for skills that use base damage.
+		if (!m_bIsPhysical)
+		{
+			pDamageAttribs[3].nValue[0] += Launcher.m_CurrentColdDamage.nValue[0];
+			pDamageAttribs[3].nValue[2] += Launcher.m_CurrentColdDamage.nValue[2];
+			pDamageAttribs[4].nValue[0] += Launcher.m_CurrentFireDamage.nValue[0];
+			pDamageAttribs[4].nValue[2] += Launcher.m_CurrentFireDamage.nValue[2];
+			pDamageAttribs[5].nValue[0] += Launcher.m_CurrentLightDamage.nValue[0];
+			pDamageAttribs[5].nValue[2] += Launcher.m_CurrentLightDamage.nValue[2];
+			pDamageAttribs[8].nValue[0] += Launcher.m_CurrentAdditionalAttrib[177];
+			pDamageAttribs[8].nValue[2] += Launcher.m_CurrentAdditionalAttrib[177];
+		}
+		// The displayed upper fire damage also includes mastery on the weapon's fire damage.
+		pDamageAttribs[4].nValue[2] +=
+			Launcher.m_CurrentFireDamage.nValue[2] * Launcher.m_CurrentFireEnhance / 100;
+	}
+	return bAddBasePhysical;
 }
 #endif
 /*!*****************************************************************************

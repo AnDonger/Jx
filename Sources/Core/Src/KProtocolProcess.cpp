@@ -3618,6 +3618,21 @@ void KProtocolProcess::CurrentExtensionCommand(int nIndex, BYTE* pProtocol)
 		Player[nIndex].SelectTarget(pSelection->TargetId);
 		return;
 	}
+	if (pProtocol[3] == 0x2C)
+	{
+		if (wLength + 1 == sizeof(GAME_MOUSE_SKILLS_COMMAND))
+		{
+			const GAME_MOUSE_SKILLS_COMMAND* pSelection = (const GAME_MOUSE_SKILLS_COMMAND*)pProtocol;
+			Player[nIndex].SetPublicProfileSkills(pSelection->LeftSkillId, pSelection->RightSkillId);
+		}
+		return;
+	}
+	if (pProtocol[3] == 0x2D)
+	{
+		if (wLength + 1 == sizeof(GAME_CHARACTER_DETAILS_COMMAND))
+			Player[nIndex].SendPublicProfile(((const GAME_CHARACTER_DETAILS_COMMAND*)pProtocol)->Name);
+		return;
+	}
 	if (pProtocol[3] == 0x34)
 	{
 		if (wLength + 1 == sizeof(GAME_CHARACTER_DETAILS_COMMAND))

@@ -394,6 +394,8 @@ void KNpcAttribModify::FastWalkRunP(KNpc* pNpc, void* pData)
 	// 文档要求修改为直接加点数
 	pNpc->m_CurrentWalkSpeed += (pNpc->m_WalkSpeed * pMagic->nValue[0]) / 100;
 	pNpc->m_CurrentRunSpeed += (pNpc->m_RunSpeed * pMagic->nValue[0]) / 100;
+	// Keep the percentage for the status panel, including bonuses smaller than one movement unit.
+	pNpc->m_CurrentAdditionalAttrib[GetCurrentMagicAttribId(magic_fastwalkrun_p)] += pMagic->nValue[0];
 	g_DebugLog("[数值]%s移动速度增加%d", pNpc->Name, pMagic->nValue[0]);	
 }
 

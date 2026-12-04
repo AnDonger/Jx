@@ -936,6 +936,7 @@ label_retry:
 	pNpc->m_Kind = kind_player;
 	pNpc->SetPlayerIdx(m_nPlayerIndex);
 	pNpc->m_Level = nLevel;
+	pNpc->m_Series	= pRoleData->BaseInfo.ifiveprop;
 
 	//Íæ¼ÒÐÅÏ¢
 	strcpy(pNpc->Name, pRoleData->BaseInfo.szName);
@@ -983,7 +984,6 @@ label_retry:
 	nSaveMoney		= pRoleData->BaseInfo.isavemoney;
 	m_ItemList.SetMoney(nCashMoney, nSaveMoney,0);
 
-	pNpc->m_Series	= pRoleData->BaseInfo.ifiveprop;
 	pNpc->m_Camp	= pRoleData->BaseInfo.iteam;
 	UpdatePKCampForLevel(FALSE);
 	
