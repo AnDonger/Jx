@@ -194,6 +194,8 @@ void	KPlayer::Release()
 	
 #ifdef _SERVER
 	m_nStoreBoxObjectID = 0;
+	m_dwStoreBoxNpcID = 0;
+	m_dwStoreBoxScriptID = 0;
 	m_bUseReviveIdWhenLogin = 0;
 	m_nWeightMax = 0;
 	m_nRebirthCount = 0;
@@ -4850,13 +4852,18 @@ void KPlayer::Revive(int nType)
 	Npc.m_CurrentLife = Npc.m_CurrentLifeMax;
 	Npc.m_CurrentMana = Npc.m_CurrentManaMax;
 	Npc.m_CurrentStamina = Npc.m_CurrentStaminaMax;
-	Npc.SetFightMode(nType == LOCAL_REVIVE_TYPE);
+	int nFightWorld = nType == REMOTE_REVIVE_TYPE ?
+		g_SubWorldSet.SearchWorld(nSubWorldID) : Npc.m_SubWorldIndex;
+	Npc.SetFightMode(SubWorld[nFightWorld].ResolveFightState(nType == LOCAL_REVIVE_TYPE));
 	m_nPeapleIdx = 0;
 	m_nObjectIdx = 0;
 	Npc.m_nPeopleIdx = 0;
 	Npc.m_nObjectIdx = 0;
+	int nSourceWorld = Npc.m_SubWorldIndex;
 	if (nType == REMOTE_REVIVE_TYPE)
 		Npc.ChangeWorld(nSubWorldID, nMpsX, nMpsY);
+	if (Npc.m_SubWorldIndex == nSourceWorld)
+		Npc.SendSyncData(m_nNetConnectIdx);
 	Npc.SendCommand(do_revive);
 	Npc.ProcCommand(0);
 	Npc.GetMpsPos(&Npc.m_DesX, &Npc.m_DesY);
@@ -6413,6 +6420,18 @@ BOOL KPlayer::CanUseStoreBox()
 		!SubWorld[Hero.m_SubWorldIndex].m_Region || Hero.m_RegionIndex < 0 ||
 		Hero.m_RegionIndex >= SubWorld[Hero.m_SubWorldIndex].m_nTotalRegion)
 		return FALSE;
+	if (m_dwStoreBoxNpcID)
+	{
+		int nNpc = FindAroundNpc(m_dwStoreBoxNpcID);
+		if (m_nStoreBoxObjectID || nNpc <= 0 || nNpc >= MAX_NPC ||
+			Npc[nNpc].m_Kind != kind_dialoger || Npc[nNpc].m_CurrentLife <= 0 ||
+			Npc[nNpc].m_SubWorldIndex != Hero.m_SubWorldIndex ||
+			!m_dwStoreBoxScriptID || Npc[nNpc].m_ActionScriptID != m_dwStoreBoxScriptID ||
+			Npc[nNpc].m_RegionIndex < 0 || Npc[nNpc].m_RegionIndex >= SubWorld[Hero.m_SubWorldIndex].m_nTotalRegion ||
+			NpcSet.GetDistance(nNpc, m_nIndex) > Npc[nNpc].m_DialogRadius * 2)
+			return FALSE;
+		return TRUE;
+	}
 	int nObject = ObjSet.FindID(m_nStoreBoxObjectID);
 	if (m_nStoreBoxObjectID <= 0 || nObject <= 0 || nObject >= MAX_OBJECT ||
 		Object[nObject].m_nKind != Obj_Kind_Box ||
@@ -6430,6 +6449,8 @@ BOOL KPlayer::CanUseStoreBox()
 void KPlayer::CloseStoreBox()
 {
 	m_nStoreBoxObjectID = 0;
+	m_dwStoreBoxNpcID = 0;
+	m_dwStoreBoxScriptID = 0;
 }
 
 BOOL KPlayer::CanChangeInventory()
@@ -6501,9 +6522,20 @@ void KPlayer::RequestInventoryPurchase(int nKind, int nIndex)
 BOOL KPlayer::OpenStoreBox(int nBox)
 {
 	CloseStoreBox();
-	if (nBox != 4 || m_nObjectIdx <= 0 || m_nObjectIdx >= MAX_OBJECT)
+	if (nBox != 4 || m_nIndex <= 0 || m_nIndex >= MAX_NPC)
 		return FALSE;
-	m_nStoreBoxObjectID = Object[m_nObjectIdx].m_nID;
+	if (m_nObjectIdx > 0 && m_nObjectIdx < MAX_OBJECT)
+		m_nStoreBoxObjectID = Object[m_nObjectIdx].m_nID;
+	else if (m_nPeapleIdx > 0 && m_nPeapleIdx < MAX_NPC &&
+		Npc[m_nPeapleIdx].m_Kind == kind_dialoger &&
+		Npc[m_nPeapleIdx].m_ActionScriptID &&
+		Npc[m_nPeapleIdx].m_ActionScriptID == Npc[m_nIndex].m_ActionScriptID)
+	{
+		m_dwStoreBoxNpcID = Npc[m_nPeapleIdx].m_dwID;
+		m_dwStoreBoxScriptID = Npc[m_nPeapleIdx].m_ActionScriptID;
+	}
+	else
+		return FALSE;
 	if (!CanUseStoreBox())
 	{
 		CloseStoreBox();

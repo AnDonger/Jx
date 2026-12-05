@@ -287,7 +287,7 @@ BOOL g_IsNpcDeathScriptFunctionAllowed(const char* pszFunction)
 	{
 		"GetDeathNpcInfo", "QueueNpcAtDeath", "HaveIBBuff", "GetRebirthCount", "GetYMD",
 		"GetIBBuffLeftTimes", "CanAddIBBuff", "SetIBBuff", "RemoveIBBuff",
-		"GetHardNpcAttrib", "GetNpcLevel", "ThrowItem", "GetTeam", "GetTeamSize", "GetTeamMember",
+		"SetPK", "GetHardNpcAttrib", "GetNpcLevel", "ThrowItem", "GetTeam", "GetTeamSize", "GetTeamMember",
 		"GetItemCount", "HaveEventItem", "GetTask", "SetTask", "GetTaskTemp", "SetTaskTemp", "GetTaskByte", "SetTaskByte",
 		"GetBit", "SetBit", "GetByte", "SetByte",
 		"GetName", "GetLevel", "GetSeries", "GetPlayerType", "GetWorldPos", "GetPos", "GetPK", "GetMorphType",

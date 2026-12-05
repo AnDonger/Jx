@@ -247,6 +247,7 @@ struct KNpcScriptExchange
 	int Money[room_num];
 	int Depth;
 	int Experience;
+	int PKValue;
 	std::vector<KNpcScriptTargetBuff> TargetBuffs;
 	int RestoreLife;
 	int RestoreMana;
@@ -337,6 +338,7 @@ KNpcScriptTransaction::KNpcScriptTransaction(int nPlayer)
 	pState->MorphItemEndTime = 0;
 	pState->Depth = 1;
 	pState->Experience = 0;
+	pState->PKValue = -1;
 	pState->RebirthPercent = 0;
 	pState->InnateSkill = 0;
 	pState->TargetLevel = 0;
@@ -554,6 +556,11 @@ KNpcScriptTransaction::~KNpcScriptTransaction()
 	}
 	else
 	{
+		if (pState->PKValue >= 0)
+		{
+			Role.m_cPK.SetPKValue(pState->PKValue);
+			Role.m_ulLastSaveTime = 0;
+		}
 		// Plans cannot publish partial levels/skills on a later Lua error or failed teleport.
 		if (pState->RebirthPercent)
 			Role.ApplyRebirth(pState->RebirthPercent, pState->InnateSkill);
@@ -7949,16 +7956,23 @@ int LuaSetPlayerRevivalOptionWhenLogout(Lua_State * L)
 
 int LuaSetPlayerPKValue(Lua_State * L)
 {
-	if (Lua_GetTopIndex(L) < 1) 
-		return 0;	
-	int nPKValue = (int)Lua_ValueToNumber(L,1);
-	
-	int nPlayerIndex = GetPlayerIndex(L);
-	if (nPlayerIndex <= 0)
-		return 0;
-	if (Player[nPlayerIndex].m_nIndex <= 0) 
-		return 0;
-	Player[nPlayerIndex].m_cPK.SetPKValue(nPKValue);
+	int nPlayerIndex = GetScriptPlayer(L), nPKValue = 0;
+	if (nPlayerIndex <= 0 || Lua_GetTopIndex(L) != 1 || lua_type(L, 1) != LUA_TNUMBER ||
+		!ReadScriptInteger(L, 1, (-2147483647 - 1), 2147483647, &nPKValue) ||
+		Player[nPlayerIndex].m_nIndex <= 0)
+		return RejectScriptTask(L, nPlayerIndex);
+#ifdef _SERVER
+	if (g_NpcDeathContext && std::find(g_NpcDeathContext->Members.begin(),
+		g_NpcDeathContext->Members.end(), nPlayerIndex) == g_NpcDeathContext->Members.end())
+		return RejectScriptTask(L, nPlayerIndex);
+#endif
+#ifdef _SERVER
+	KNpcScriptExchange* pState = g_NpcScriptExchange[nPlayerIndex];
+	if (pState)
+		pState->PKValue = max(0, min(nPKValue, MAX_PLAYER_PK_VALUE));
+	else
+#endif
+		Player[nPlayerIndex].m_cPK.SetPKValue(nPKValue);
 	return 0;
 }
 
@@ -7972,6 +7986,10 @@ int LuaGetPlayerPKValue(Lua_State * L)
 	if (Player[nPlayerIndex].m_nIndex <= 0) 
 		goto lab_getplayerpkvalue;
 	nPKValue = Player[nPlayerIndex].m_cPK.GetPKValue();
+#ifdef _SERVER
+	if (g_NpcScriptExchange[nPlayerIndex] && g_NpcScriptExchange[nPlayerIndex]->PKValue >= 0)
+		nPKValue = g_NpcScriptExchange[nPlayerIndex]->PKValue;
+#endif
 	
 lab_getplayerpkvalue:
 	Lua_PushNumber(L, nPKValue);

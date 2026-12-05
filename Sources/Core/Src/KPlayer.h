@@ -213,6 +213,8 @@ public:
 	BOOL			CallPetEvent(const char* pszFunction, int nTargetNpc = 0, int nDamage = 0);
 	BOOL			UseScriptItem(int nItem);
 	int				m_nStoreBoxObjectID;		// 当前获准交互的储物箱世界ID，不存盘
+	DWORD			m_dwStoreBoxNpcID;		// 原NPC脚本打开的仓库会话，不存盘
+	DWORD			m_dwStoreBoxScriptID;
 	PLAYER_EXCHANGE_POS		m_sExchangePos;
 	KTimerTaskFun	m_TimerTask;
 	BOOL			m_bIsQuiting;

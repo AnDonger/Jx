@@ -99,7 +99,7 @@ function compound_item_key(genre, detail, particular)
 	return format("%d.%d.%d", genre, detail, particular)
 end
 
-function compound_descriptor(text, rule_type, script_levels)
+function compound_descriptor(text, rule_type, script_levels, amulet_levels)
 	if text == nil then
 		return nil
 	end
@@ -128,7 +128,13 @@ function compound_descriptor(text, rule_type, script_levels)
 	elseif genre == 6 and rule_type == 6 then
 		level = script_levels[compound_item_key(genre, detail, particular)]
 	elseif genre == 0 and count == 1 then
-		if rule_type == 6 and detail == 14 then
+		if rule_type == 6 and detail == 4 then
+			-- 法宝的第四段是数量；原窗口允许该法宝已有的1～10档模板。
+			local levels = amulet_levels[compound_item_key(genre, detail, particular)]
+			if levels ~= nil then
+				level = levels.First
+			end
+		elseif rule_type == 6 and detail == 14 then
 			level = 1
 		elseif rule_type == 14 and detail == 11 then
 			level = compound_integer(template_level)
@@ -137,7 +143,11 @@ function compound_descriptor(text, rule_type, script_levels)
 	if level == nil or level < 0 then
 		return nil
 	end
-	return {Genre=genre, Detail=detail, Particular=particular, Count=count, Level=level}
+	local descriptor = {Genre=genre, Detail=detail, Particular=particular, Count=count, Level=level}
+	if genre == 0 and detail == 4 then
+		descriptor.Levels = amulet_levels[compound_item_key(genre, detail, particular)]
+	end
+	return descriptor
 end
 
 function compound_script_levels(rows)
@@ -161,6 +171,26 @@ function compound_script_levels(rows)
 	return levels
 end
 
+function compound_amulet_levels(rows)
+	local result = {}
+	for row = 2, getn(rows) do
+		local data = rows[row]
+		local genre = compound_integer(data[2])
+		local detail = compound_integer(data[3])
+		local particular = compound_integer(data[4])
+		local level = compound_integer(data[12])
+		if genre == 0 and detail == 4 and particular ~= nil and level ~= nil and level >= 1 and level <= 10 then
+			local key = compound_item_key(genre, detail, particular)
+			if result[key] == nil then
+				result[key] = {First=level}
+			end
+			result[key][level] = 1
+			result[key].First = min(result[key].First, level)
+		end
+	end
+	return result
+end
+
 function compound_load_rules()
 	local version = GetGameVersion()
 	if compound_rules ~= nil and compound_version == version then
@@ -170,12 +200,14 @@ function compound_load_rules()
 	local source = ReadTabFile(base.."装备合成规则表.txt")
 	local money = ReadTabFile(base.."装备合成金钱需求.txt")
 	local scripts = ReadTabFile(base.."magicscript.txt")
-	if source == nil or money == nil or scripts == nil or getn(source) ~= getn(money) then
+	local amulets = ReadTabFile(base.."amulet.txt")
+	if source == nil or money == nil or scripts == nil or amulets == nil or getn(source) ~= getn(money) then
 		WriteLog("赤松子：原始合成规则或费用表加载失败。")
 		return nil
 	end
 	local rules = {}
 	local script_levels = compound_script_levels(scripts)
+	local amulet_levels = compound_amulet_levels(amulets)
 	for row = 2, getn(source) do
 		local data = source[row]
 		local skill = compound_integer(data[15])
@@ -190,7 +222,7 @@ function compound_load_rules()
 			rule.SourceCount = compound_integer(data[3])
 			rule.Rate = compound_integer(data[17])
 			rule.Money = compound_integer(money[row][2], 0)
-			rule.Target = compound_descriptor(data[14], rule_type, script_levels)
+			rule.Target = compound_descriptor(data[14], rule_type, script_levels, amulet_levels)
 			local valid = rule.ID ~= nil and rule.ID > 0 and tonumber(money[row][1]) == rule.ID and
 				rule.SourceCount ~= nil and rule.SourceCount >= 1 and rule.SourceCount <= 9 and
 				rule.Rate ~= nil and rule.Rate <= 100 and rule.Money ~= nil and rule.Target ~= nil
@@ -199,7 +231,7 @@ function compound_load_rules()
 				for column = 1, 10 do
 					local text = data[3 + column]
 					if column <= rule.SourceCount then
-						rule.Sources[column] = compound_descriptor(text, rule_type, script_levels)
+						rule.Sources[column] = compound_descriptor(text, rule_type, script_levels, amulet_levels)
 						if rule.Sources[column] == nil then
 							valid = nil
 						end
@@ -234,7 +266,8 @@ function compound_match(rule, items)
 		for slot = 1, getn(items) do
 			local item = items[slot]
 			if left > 0 and item.Genre == source.Genre and item.Detail == source.Detail and
-				item.Particular == source.Particular and item.Level == source.Level then
+				item.Particular == source.Particular and
+				((source.Levels ~= nil and source.Levels[item.Level] == 1) or item.Level == source.Level) then
 				local take = min(item.Count - consume[slot], left)
 				if rule.Type == 14 and source.Genre == 0 and take == 1 then
 					transform_slot = slot

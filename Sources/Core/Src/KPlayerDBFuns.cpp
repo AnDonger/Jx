@@ -1036,7 +1036,7 @@ label_retry:
 	nParam = 1;
 	pCurData = (BYTE *)&pRoleData->pBuffer;
 	// 登入游戏时战斗模式
-	pNpc->m_FightMode = pRoleData->BaseInfo.cFightMode;
+	pNpc->m_FightMode = SubWorld[pNpc->m_SubWorldIndex].ResolveFightState(pRoleData->BaseInfo.cFightMode);
 	// 是否是处于跨服务器状态
 	if (pRoleData->BaseInfo.cIsExchange)
 	{

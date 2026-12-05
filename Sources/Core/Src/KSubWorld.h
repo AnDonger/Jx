@@ -37,6 +37,7 @@ public:
 	int			m_SubWorldID;
 #ifdef _SERVER
 	KSubWorldMissionArray m_MissionArray;
+	int			m_nFightState; // -1 inherits the entry state; 0/1 overrides it.
 #endif
 	KRegion*	m_Region;
 #ifndef _SERVER
@@ -91,6 +92,7 @@ public:
 	void		BroadCast(const char* pBuffer, size_t uSize);
 	BOOL		LoadMap(int nIdx);
 	BOOL		LoadFixedNpc();
+	int			ResolveFightState(int nDefault) const;
 	void		LoadObject(char* szPath, char* szFile);
 	void		NpcChangeRegion(int nSrcRegionIdx, int nDesRegionIdx, int nNpcIdx);
 	void		PlayerChangeRegion(int nSrcRegionIdx, int nDesRegionIdx, int nObjIdx);

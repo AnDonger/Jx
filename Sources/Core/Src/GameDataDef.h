@@ -40,6 +40,7 @@
 
 #define		PLAYER_SHARE_EXP_DISTANCE			768
 
+#define		MAX_PLAYER_PK_VALUE					255		// 角色PK值上限，与死亡惩罚表下标分开。
 #define		MAX_DEATH_PUNISH_PK_VALUE			10		// PK处罚，PK值从 0 到 10
 
 enum ITEM_PART

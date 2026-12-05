@@ -303,8 +303,8 @@ int		KPlayerPK::GetExercisePKAim()
 void	KPlayerPK::SetPKValue(int nValue)
 {
 	this->m_nPKValue = (nValue < 0 ? 0 : nValue);
-	if (m_nPKValue > MAX_DEATH_PUNISH_PK_VALUE)
-		m_nPKValue = MAX_DEATH_PUNISH_PK_VALUE;
+	if (m_nPKValue > MAX_PLAYER_PK_VALUE)
+		m_nPKValue = MAX_PLAYER_PK_VALUE;
 
 	PK_VALUE_SYNC	sValue;
 	sValue.ProtocolType = s2c_pksyncpkvalue;
@@ -325,11 +325,8 @@ int		KPlayerPK::GetPKValue()
 //-------------------------------------------------------------------------
 void	KPlayerPK::AddPKValue(int nAdd)
 {
-	m_nPKValue += nAdd;
-	if (m_nPKValue < 0)
-		m_nPKValue = 0;
-	if (m_nPKValue > MAX_DEATH_PUNISH_PK_VALUE)
-		m_nPKValue = MAX_DEATH_PUNISH_PK_VALUE;
+	const __int64 nValue = (__int64)m_nPKValue + nAdd;
+	m_nPKValue = nValue < 0 ? 0 : nValue > MAX_PLAYER_PK_VALUE ? MAX_PLAYER_PK_VALUE : (int)nValue;
 
 	PK_VALUE_SYNC	sValue;
 	sValue.ProtocolType = s2c_pksyncpkvalue;
@@ -610,8 +607,8 @@ void	KPlayerPK::SetPKValue(int nValue)
 		return;
 
 	this->m_nPKValue = (nValue < 0 ? 0 : nValue);
-	if (m_nPKValue > MAX_DEATH_PUNISH_PK_VALUE)
-		m_nPKValue = MAX_DEATH_PUNISH_PK_VALUE;
+	if (m_nPKValue > MAX_PLAYER_PK_VALUE)
+		m_nPKValue = MAX_PLAYER_PK_VALUE;
 
 	KSystemMessage	sMsg;
 	sprintf(sMsg.szMessage, MSG_PK_VALUE, m_nPKValue);

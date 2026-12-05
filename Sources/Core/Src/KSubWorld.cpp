@@ -58,6 +58,7 @@ KSubWorld::KSubWorld()
 	m_nWorldRegionWidth = 0;
 	m_nWorldRegionHeight = 0;
 	m_pWeatherMgr = NULL;
+	m_nFightState = -1;
 	//MissionArry中0虽然无效，但还是加上去，容错.TotalCount 为空间减1，所以不会越界
 	for (int i = 0; i <= m_MissionArray.GetTotalCount(); i ++)
 	{
@@ -645,6 +646,11 @@ BOOL KSubWorld::LoadFixedNpc()
 }
 
 
+int KSubWorld::ResolveFightState(int nDefault) const
+{
+	return m_nFightState == 0 || m_nFightState == 1 ? m_nFightState : (nDefault != 0);
+}
+
 BOOL KSubWorld::LoadMap(int nId)
 {
 	KIniFile	IniFile;
@@ -689,6 +695,10 @@ BOOL KSubWorld::LoadMap(int nId)
 	m_nCellHeight = defLOGIC_CELL_HEIGHT;
 
 	if (m_nTotalRegion <= 0 || m_nWorldRegionWidth <= 0 || m_nWorldRegionHeight <= 0)
+		return FALSE;
+
+	IniFile.GetInteger("MAIN", "FightState", -1, &m_nFightState);
+	if (m_nFightState < -1 || m_nFightState > 1)
 		return FALSE;
 
 	int nIsInDoor;
@@ -1435,6 +1445,9 @@ void KSubWorld::Close()
 	m_WorldMessage.Clear();
 	m_nIndex = -1;
 	m_SubWorldID = -1;
+#ifdef _SERVER
+	m_nFightState = -1;
+#endif
 }
 
 #ifdef _SERVER

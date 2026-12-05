@@ -6958,7 +6958,15 @@ int KNpc::ChangeWorld(DWORD dwSubWorldID, int nX, int nY)
 		// Ö»ÐèÇÐ»»×ù±ê
 		int nResult = SetPos(nX, nY);
 		if (nResult)
+		{
+			int nFightState = SubWorld[nTargetSubWorld].ResolveFightState(m_FightMode);
+			if (nFightState != m_FightMode)
+			{
+				SetFightMode(nFightState);
+				SendSyncData(Player[m_nPlayerIdx].m_nNetConnectIdx);
+			}
 			NpcSet.MoveOwnedSummon(m_Index);
+		}
 		return nResult;
 	}
 	
@@ -6993,6 +7001,7 @@ int KNpc::ChangeWorld(DWORD dwSubWorldID, int nX, int nY)
 	int nSourceRegion = m_RegionIndex;
 
 	m_SubWorldIndex = nTargetSubWorld;
+	m_FightMode = SubWorld[nTargetSubWorld].ResolveFightState(m_FightMode);
 	m_RegionIndex = nRegion;
 	m_MapX = nMapX;
 	m_MapY = nMapY;
