@@ -2848,6 +2848,13 @@ int KNpc::CalcDamage(int nAttacker, int nMin, int nMax, DAMAGE_TYPE nType, BOOL 
 		{
 			m_CurrentMana = m_CurrentManaMax;
 		}
+		if (nAttacker > 0 && nAttacker < MAX_NPC && !bReturn && Attacker.m_CurrentLife > 0 &&
+			Attacker.m_Doing != do_death && Attacker.m_CurrentAdditionalAttrib[330] > 0)
+		{
+			int nDrainPct = min(100, Attacker.m_CurrentAdditionalAttrib[330]);
+			Attacker.m_CurrentMana = min(Attacker.m_CurrentManaMax,
+				Attacker.m_CurrentMana + Attacker.AdjustRecoveryAmount((int)((__int64)nActualDamage * nDrainPct / 100), TRUE));
+		}
 		if (bDoHurt)
 			DoHurt();
 	}

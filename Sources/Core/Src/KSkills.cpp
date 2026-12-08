@@ -61,6 +61,7 @@ KSkill::KSkill()
     m_nWaitTime = 0;
 	m_nEquiptLimited = 0;
 	m_nDoHurtPercent = 100;
+	m_bMonsterImmune = FALSE;
 	
 #ifndef _SERVER
 	m_szSkillDesc[0] = 0;
@@ -2082,6 +2083,7 @@ BOOL	KSkill::GetInfoFromTabFile(KITabFile *pSkillsSettingFile, int nRow)
 
 	pSkillsSettingFile->GetInteger(nRow, "EqtLimit",		-2, (int *)&m_nEquiptLimited, TRUE);
 	pSkillsSettingFile->GetInteger(nRow, "HorseLimit",		0, (int *)&m_nHorseLimited, TRUE);
+	pSkillsSettingFile->GetInteger(nRow, "MonsterImmune",	0, (int *)&m_bMonsterImmune, TRUE);
 
 	pSkillsSettingFile->GetInteger(nRow, "DoHurt",			0, &m_nDoHurtPercent);
 	m_nDoHurtPercent = min(100, max(0, m_nDoHurtPercent));
@@ -2587,6 +2589,14 @@ BOOL KSkill::MatchesWeapon(int nLauncher) const
 #endif
 	if (nPlayer <= 0 || nPlayer >= MAX_PLAYER)
 		return FALSE;
+	if (m_nEquiptLimited == 107)
+	{
+		int nInstrument = Player[nPlayer].m_ItemList.GetEquipment(itempart_instrument);
+		return nInstrument > 0 && nInstrument < MAX_ITEM &&
+			Item[nInstrument].GetGenre() == item_equip &&
+			Item[nInstrument].GetDetailType() == equip_instrument &&
+			Item[nInstrument].GetDurability() != 0;
+	}
 	return Player[nPlayer].m_ItemList.GetWeaponSkillType() == m_nEquiptLimited;
 }
 
@@ -2686,7 +2696,9 @@ BOOL KSkill::CastInitiativeSkill(int nLauncher, int nParam1, int nParam2, int nW
 	}
 	
 lab_processdamage:			
-	
+	if (m_bMonsterImmune && nParam2 > 0 && nParam2 < MAX_NPC && Npc[nParam2].m_Kind != kind_player)
+		return FALSE;
+
 	if (m_nStateAttribsNum > 0)
 		Npc[nParam2].SetStateSkillEffect(nLauncher, m_nId, m_ulLevel,
 			(void*)m_StateAttribs, m_nStateAttribsNum, m_StateAttribs[0].nValue[1]);

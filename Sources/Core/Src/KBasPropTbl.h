@@ -197,7 +197,19 @@ typedef struct
 	BOOL		m_bStack;					// 是否可叠放
 	KEQCP_BASIC	m_aryPropBasic[10];			// 基础属性
 	KEQCP_REQ	m_aryPropReq[6];			// 需求属性
+	KEQCP_BASIC	m_aryPropHidden[3];		// 法器等扩展隐藏属性1~3
+	int			m_nActiveSkillID;			// 可激活技能ID
 } KBASICPROP_EQUIPMENT;
+
+struct KInstrumentGrowthRule
+{
+	int nGrowth;
+	int nNeedSpirit;
+	int nMagicPercent;
+	int nSkillLevel;
+	int nNextSkillGrowth;
+	int nHiddenPercent[3];
+};
 
 // 以下结构用于描述唯一装备的初始属性. 相关数据由配置文件(tab file)提供
 typedef struct
@@ -578,6 +590,8 @@ protected:
 	KBPT_Equipment			m_BPTJadePendant;
 	KBPT_Equipment			m_BPTSignet;
 	KBPT_Equipment			m_BPTInstrument;
+	KInstrumentGrowthRule	m_InstrumentGrowth[101];
+	int						m_nInstrumentGrowthCount;
 	
     KBPT_MagicAttrib_TF		m_BPTMagicAttrib;
 	// Add by flying
@@ -596,6 +610,8 @@ public:
 	const KGREEN_ADDON* GetGreenAddon(int nGreenId) const;
 	int GetModernMagicRateLimit(int nSlot, int nPart) const;
 	int GetModernMagicCount(int nType, int nEquipmentLevel) const;
+	const KInstrumentGrowthRule* GetInstrumentGrowthRule(int nGrowth) const;
+	int GetInstrumentGrowthMax() const;
 
 	const KMAGICATTRIB_TABFILE* GetMARecord(IN int) const;
 	const int					GetMARecordNumber() const;

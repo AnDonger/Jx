@@ -1,5 +1,17 @@
 ﻿# 当前 Lua 可用函数说明（Lua函数表）
 
+## 2026-12-08 已穿戴装备读取与法器聚灵接口
+
+新增两个通用 Lua 接口并扩展 `GetYMD` 作用域：
+
+- `GetEquippedItemInfo(slot)`：只读查询指定客户端穿戴槽位（`0..11`，其中 `11` 为 `itempart_instrument` 法器槽）的当前已穿戴装备字段表，无穿戴返回 `nil`。已注册于 `GameScriptFuns`，并加入道具事务（`IsItemTransactionFunction`）及受限怪物死亡回调（`g_IsNpcDeathScriptFunctionAllowed`）白名单。
+- `AddEquippedInstrumentSpirit(delta)`：在当前 `KNpcScriptTransaction` 自动事务内为已佩戴法器安排增加 `delta`（1～1000）点聚灵值。仅在所有 Lua 校验（含佩戴、成长度区间、消耗灵石、概率与任务计数）全部完成后提交：按 `fa_qi_cheng_chang_du_shu_xing_biao.txt` 进位成长度、重算服务端角色属性（含基础属性百分比与隐藏属性1~3）、发送 `0xF8 0x4D` 聚灵增量包及属性增量包并标记存档；任意失败或后续 Lua 报错完整回滚，未提交时不修改已穿戴法器。
+- `GetYMD()`：加入 `IsItemTransactionFunction` 白名单，允许道具使用脚本读取本地年月日以计算每日计数（无写副作用）。
+
+## 2026-12-06 已穿戴装备检测接口 `HaveEquippedItem`
+
+新增只读 Lua 接口 `HaveEquippedItem(genre, detail, particular, level[, filter])`，用于检查玩家当前已穿戴装备栏（`pos_equip`）中匹配指定四元组及可选筛选条件的装备件数。已注册于 `GameScriptFuns`，同时加入道具事务与受限怪物死亡回调白名单，不修改物品、任务或数据库，不暴露任意 SQL/IO。具体参数、筛选表和限制见正文 `HaveEquippedItem` 条目。
+
 ## 2026-12-04 PK值上限调整（已部署，实际TLS验证通过）
 
 用户指定角色PK值上限255。`SetPK`、`GetPK`的NPC／死亡事务计划、原生增减、角色存档恢复均统一保留0～255；协议`PK_VALUE_SYNC`和角色`BaseInfo.ipkvalue`继续使用原32位整数，不缩窄。负数归零，超过255截断到255；增减先用64位累加，避免整数溢出。签名、死亡回调成员校验及失败回滚不变。
@@ -765,6 +777,70 @@ HaveNormalItem(genre, detail, particular, level[, filter])
 
 ```lua
 local count = HaveNormalItem(genre, detail, particular, level[, filter])
+```
+
+### `GetEquippedItemInfo`
+
+状态：实现已核对。作用域：游戏／NPC／道具事务及受限怪物死亡回调。
+
+```lua
+GetEquippedItemInfo(slot)
+```
+
+- 参数：`slot` 为非负整数（客户端穿戴槽位号 `0..11`，其中 `11` 对应法器栏 `itempart_instrument`）。参数数量或类型非法时抛错并中止当前脚本事务。
+- 返回：未穿戴该槽位装备或槽位无效返回 `nil`；否则返回包含以下字段的只读表：`Genre`、`Detail`、`Particular`、`Level`、`Series`、`Version`、`Bound`、`BindingMode`、`UpgradeData`、`GrowthPercent`、`SpiritValue`、`MaxSpirit`、`ActiveSkillID`、`ActiveSkillLevel`。非 `equip_instrument` 装备的后五项为 0。
+- 实现：[`LuaGetEquippedItemInfo`](F:/mxd/Jx/Sources/Core/Src/ScriptFuns.cpp)。
+
+用法示例：
+
+```lua
+local eq = GetEquippedItemInfo(11)
+if not eq or eq.Genre ~= 0 or eq.Detail ~= 14 then
+    Talk(1, "no", "您没有佩戴法器，无法用灵石为您的法器聚集灵气！")
+    return
+end
+```
+
+### `AddEquippedInstrumentSpirit`
+
+状态：实现已核对。作用域：NPC／道具使用自动事务（`KNpcScriptTransaction`）。
+
+```lua
+AddEquippedInstrumentSpirit(delta)
+```
+
+- 参数：`delta` 为 1～1000 的整数。
+- 返回：验证通过并完成事务排队返回 1；若不在有效事务内、同次事务重复调用、未佩戴合法法器或当前成长度已满（≥上限）无法继续聚灵，则触发 `RejectNpcScriptItem` 抛错（返回 0 并中止回滚整次事务）。
+- 同步与存档：事务全部成功后在 `~KNpcScriptTransaction` 提交，按 `fa_qi_cheng_chang_du_shu_xing_biao.txt` 进位并同步 `0xF8 0x4D` 与属性刷新包，物品存档版本 5 在重登时保留 `GrowthSpiritData` 并以 `0xF4` 同步。失败或回滚时不修改穿戴法器及任务/材料。
+- 实现：[`LuaAddEquippedInstrumentSpirit`](F:/mxd/Jx/Sources/Core/Src/ScriptFuns.cpp)。
+
+用法示例：
+
+```lua
+assert(ConsumeUseItem(1) == 1)
+assert(AddEquippedInstrumentSpirit(2) == 1)
+```
+
+### `HaveEquippedItem`
+
+状态：实现已核对。作用域：游戏／NPC／道具事务及受限怪物死亡回调。
+
+```lua
+HaveEquippedItem(genre, detail, particular, level[, filter])
+```
+
+- 参数：前四项依次为物品大类、子类、具体类别、模板等级（均须为 0～2147483647 非负整数）；可选第五参数 `filter` 支持 `{MagicCount = 0..6, TemplateSeries = 0..2147483647}`，与 `HaveNormalItem` 共用同一筛选结构。参数个数或类型非法时抛错并中止当前脚本事务。
+- 返回：玩家当前已穿戴栏（`pos_equip`）中匹配的装备件数；无匹配或无有效玩家上下文返回 0。
+- 限制／说明：仅统计已穿戴装备栏（`pos_equip`），不统计随身背包（Place=3/19）、仓库、快捷栏或鼠标位置；只读无副作用。
+- 实现：[`LuaHaveEquippedItem`](F:/mxd/Jx/Sources/Core/Src/ScriptFuns.cpp:2344)。
+
+用法示例：
+
+```lua
+local equipped = HaveEquippedItem(0, 14, 0, 1)
+if HaveNormalItem(0, 14, 0, 1) > 0 or HaveEquippedItem(0, 14, 0, 1) > 0 then
+    -- 背包或已穿戴栏持有1档白莲法器
+end
 ```
 
 ### `HaveItem2`
@@ -4407,7 +4483,7 @@ local hour, minute, second = GetHMS()
 
 ### `GetYMD`
 
-状态：实现已核对。作用域：游戏／NPC脚本。
+状态：实现已核对。作用域：游戏／NPC／道具使用自动事务／受限怪物死亡回调脚本。
 
 ```lua
 GetYMD()

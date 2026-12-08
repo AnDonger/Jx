@@ -81,6 +81,8 @@ public:
 	const KBASICPROP_EQUIPMENT* GetEquipmentTemplate(int nDetail, int nParticular, int nLevel, int nVersion);
 	int GetGreenMagicAttribCount(int nGreenId, int nVersion);
 	int GetUpgradeAttribValue(const KItem& Data, int nAttrib);
+	const KInstrumentGrowthRule* GetInstrumentGrowthRule(int nVersion, int nGrowth);
+	int GetInstrumentGrowthMax(int nVersion);
 	BOOL UsesClassMagicWeights(int nVersion = -1);
 	int ResolveDropItemLevel(int nGenre, int nDetail, int nParticular, int nLevel, int nVersion);
 	const KGREEN_ADDON* GetGreenAddon(int nGreenId, int nVersion);

@@ -982,6 +982,9 @@ void KNpcAttribModify::CurrentAttrib(KNpc* pNpc, void* pData)
 	int nType = GetCurrentMagicAttribId(pMagic->nAttribType);
 	if (nType <= 0 || nType >= CURRENT_MAGIC_ATTRIB_COUNT)
 		return;
+	// 青莲天火 584 含一条仅供客户端说明展示、nValue[2]!=0 的伪伤害转内力属性，只让 585 (nValue[2]==0) 作用于自身。
+	if (nType == 330 && pMagic->nValue[2] != 0)
+		return;
 	int nValue = pMagic->nValue[0];
 	pNpc->m_CurrentAdditionalAttrib[nType] += nValue;
 	if (nType == 317 && nValue > 0 && pNpc->m_CurrentAdditionalAttrib[nType] > 0)

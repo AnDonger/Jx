@@ -319,15 +319,15 @@ void KItemList::SyncItemData(int nIdx, int nPlace, int nX, int nY, int nClient)
 	g_pServer->PackDataToClient(nClient, (BYTE*)&sItem, sizeof(GAME_ITEM_SYNC) - sizeof(sItem.unknown_9));
 	if (Item[nIdx].GetGenre() == item_equip)
 	{
-		for (int i = 0; i < 4; i++)
+		BOOL bNeedExtSync = Item[nIdx].GetGrowthSpiritData() != 0;
+		for (int i = 0; i < 4 && !bNeedExtSync; i++)
 		{
 			const KItemSocket* pSocket = Item[nIdx].GetSocket(i);
 			if (pSocket->GemID || pSocket->TypeID || pSocket->Seed)
-			{
-				SyncItemSockets(nIdx, nClient);
-				break;
-			}
+				bNeedExtSync = TRUE;
 		}
+		if (bNeedExtSync)
+			SyncItemSockets(nIdx, nClient);
 	}
 }
 
@@ -340,6 +340,7 @@ void KItemList::SyncItemSockets(int nIdx, int nClient)
 	GAME_ITEM_SOCKETS_SYNC Packet = {};
 	Packet.ProtocolType = 0xF4;
 	Packet.ID = Item[nIdx].GetID();
+	Packet.GrowthSpiritData = Item[nIdx].GetGrowthSpiritData();
 	for (int i = 0; i < 4; i++)
 	{
 		const KItemSocket* pSocket = Item[nIdx].GetSocket(i);
@@ -350,6 +351,54 @@ void KItemList::SyncItemSockets(int nIdx, int nClient)
 	// 75 creates these unsupported extension members as zero. Keep that state;
 	// never copy client stack bytes or use socket seeds as growth/jade data.
 	g_pServer->PackDataToClient(nClient, &Packet, sizeof(Packet));
+}
+
+void KItemList::SyncInstrumentSpiritDelta(int nIdx, int nDeltaSpirit, BOOL bByItemID)
+{
+	if (!g_pServer || m_PlayerIdx <= 0 || m_PlayerIdx >= MAX_PLAYER ||
+		nIdx <= 0 || nIdx >= MAX_ITEM || nDeltaSpirit <= 0 ||
+		Item[nIdx].GetGenre() != item_equip || Item[nIdx].GetDetailType() != equip_instrument ||
+		!FindSame(nIdx) || Player[m_PlayerIdx].m_nNetConnectIdx < 0)
+		return;
+	GAME_INSTRUMENT_SPIRIT_SYNC Packet = {};
+	Packet.ProtocolType = 0xF8;
+	Packet.Length = sizeof(Packet) - 1;
+	Packet.Subtype = 0x4D;
+	Packet.ItemID = Item[nIdx].GetID();
+	Packet.DeltaSpirit = (DWORD)nDeltaSpirit;
+	Packet.ByItemID = bByItemID ? 1 : 0;
+	g_pServer->PackDataToClient(Player[m_PlayerIdx].m_nNetConnectIdx, &Packet, sizeof(Packet));
+}
+
+BOOL KItemList::AddEquippedInstrumentSpirit(int nDeltaSpirit)
+{
+	if (m_PlayerIdx <= 0 || m_PlayerIdx >= MAX_PLAYER || nDeltaSpirit <= 0)
+		return FALSE;
+	int nIdx = m_EquipItem[itempart_instrument];
+	if (nIdx <= 0 || nIdx >= MAX_ITEM ||
+		Item[nIdx].GetGenre() != item_equip ||
+		Item[nIdx].GetDetailType() != equip_instrument)
+		return FALSE;
+	int nOldGrowth = Item[nIdx].GetInstrumentGrowth();
+	int nOldSpirit = Item[nIdx].GetInstrumentSpirit();
+	int nNewGrowth = nOldGrowth;
+	int nNewSpirit = nOldSpirit;
+	if (!KItem::SimulateInstrumentSpiritGain(
+		Item[nIdx].GetGeneratorParam()->nVersion,
+		nOldGrowth, nOldSpirit, nDeltaSpirit, &nNewGrowth, &nNewSpirit))
+		return FALSE;
+	Item[nIdx].SetInstrumentGrowthSpirit(nNewGrowth, nNewSpirit);
+	if (nNewGrowth != nOldGrowth)
+	{
+		Player[m_PlayerIdx].UpdataCurData();
+		Player[m_PlayerIdx].SetNpcDamageAttrib();
+		Player[m_PlayerIdx].SyncEquipmentAttributes();
+	}
+	SyncInstrumentSpiritDelta(nIdx, nDeltaSpirit, FALSE);
+	if (nNewGrowth != nOldGrowth && Player[m_PlayerIdx].m_nIndex > 0)
+		Npc[Player[m_PlayerIdx].m_nIndex].m_SkillList.RefreshInstrumentActiveSkill(TRUE);
+	Player[m_PlayerIdx].m_ulLastSaveTime = 0;
+	return TRUE;
 }
 
 // 回购栏使用独立的逻辑槽位；不占背包格子，但沿用原物品存档和退出清理。
@@ -897,6 +946,8 @@ int KItemList::Add(int nIdx, int nPlace, int nX, int nY, BOOL bRestoreOriginal)
 	}
 #ifdef _SERVER
 	SyncItem(nIdx);
+	if (m_Items[i].nPlace == pos_equip && nX == itempart_instrument && Player[m_PlayerIdx].m_nIndex > 0)
+		Npc[Player[m_PlayerIdx].m_nIndex].m_SkillList.RefreshInstrumentActiveSkill(TRUE);
 #endif
 
 #ifndef _SERVER
@@ -995,6 +1046,7 @@ BOOL KItemList::Remove(int nGameIdx)
 	ITEM_REMOVE_SYNC	sRemove;
 	sRemove.ProtocolType = s2c_removeitem;
 	sRemove.m_ID = Item[nGameIdx].m_dwID;
+	BOOL bWasEquippedInstrument = (m_Items[nIdx].nPlace == pos_equip && m_Items[nIdx].nX == itempart_instrument);
 #endif
 
 	switch(m_Items[nIdx].nPlace)
@@ -1146,6 +1198,8 @@ BOOL KItemList::Remove(int nGameIdx)
 
 #ifdef _SERVER
 	g_pServer->PackDataToClient(Player[m_PlayerIdx].m_nNetConnectIdx, (BYTE*)&sRemove, sizeof(ITEM_REMOVE_SYNC));
+	if (bWasEquippedInstrument && Player[m_PlayerIdx].m_nIndex > 0)
+		Npc[Player[m_PlayerIdx].m_nIndex].m_SkillList.RefreshInstrumentActiveSkill(TRUE);
 #endif
 	return TRUE;
 }
@@ -1442,6 +1496,8 @@ BOOL KItemList::Equip(int nIdx, int nPlace /* = -1 */)
 	Player[m_PlayerIdx].UpdataCurData();
 	Player[m_PlayerIdx].SetNpcDamageAttrib();
 	Player[m_PlayerIdx].SyncEquipmentAttributes();
+	if (nEquipPlace == itempart_instrument)
+		Npc[nNpcIdx].m_SkillList.RefreshInstrumentActiveSkill(FALSE);
 #endif
 	return TRUE;
 }
@@ -1564,6 +1620,8 @@ BOOL KItemList::UnEquip(int nIdx, int nPos/* = -1*/)
 	Player[m_PlayerIdx].UpdataCurData();
 	Player[m_PlayerIdx].SetNpcDamageAttrib();
 	Player[m_PlayerIdx].SyncEquipmentAttributes();
+	if (i == itempart_instrument)
+		Npc[nNpcIdx].m_SkillList.RefreshInstrumentActiveSkill(FALSE);
 #endif
 	return TRUE;
 }
@@ -2265,6 +2323,8 @@ void KItemList::ExchangeItem(ItemPos* SrcPos, ItemPos* DesPos)
 				m_Items[FindSame(nEquipIdx1)].nPlace = pos_hand;
 #ifdef _SERVER
 				g_pServer->PackDataToClient(Player[m_PlayerIdx].m_nNetConnectIdx, (BYTE*)&sMove, sizeof(PLAYER_MOVE_ITEM_SYNC));
+				if (SrcPos->nX == itempart_instrument || DesPos->nX == itempart_instrument)
+					Npc[Player[m_PlayerIdx].m_nIndex].m_SkillList.RefreshInstrumentActiveSkill(TRUE);
 #endif
 			}
 			else if (nEquipIdx1)
@@ -2278,6 +2338,8 @@ void KItemList::ExchangeItem(ItemPos* SrcPos, ItemPos* DesPos)
 			m_Items[FindSame(nEquipIdx1)].nPlace = pos_hand;
 #ifdef _SERVER
 			g_pServer->PackDataToClient(Player[m_PlayerIdx].m_nNetConnectIdx, (BYTE*)&sMove, sizeof(PLAYER_MOVE_ITEM_SYNC));
+			if (SrcPos->nX == itempart_instrument || DesPos->nX == itempart_instrument)
+				Npc[Player[m_PlayerIdx].m_nIndex].m_SkillList.RefreshInstrumentActiveSkill(TRUE);
 #endif
 		}
 		break;

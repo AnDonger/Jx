@@ -5,6 +5,7 @@
 
 #define	MAX_NPCSKILL	80
 #define	MAX_TRAPNUM		5
+#define	MAX_SPECIAL_SKILL_COOLDOWN	8
 
 typedef struct tagNpcSkill
 {
@@ -15,6 +16,7 @@ typedef struct tagNpcSkill
 	DWORD	NextCastTime;		//下次可发送时的最小时间
 	int		CurrentSkillLevel;
 	BYTE	SkillStatus;
+	BYTE	SkillCategory;
 	DWORD	TotalExp;
 } NPCSKILL, *LPNPCSKILL;
 // 技能增益使用独立到期时间，不改写永久等级。
@@ -24,6 +26,12 @@ struct PLAYER_SKILL_BUFF
 	DWORD EndTime;
 	int SkillId;
 	int Value;
+};
+
+struct SPECIAL_SKILL_COOLDOWN
+{
+	DWORD SkillId;
+	ULONGLONG EndTimeMs;
 };
 
 struct TDBPlayerData;
@@ -44,6 +52,9 @@ public:
 	int m_nAutoAuraCursor;
 	int m_nAuraSkillExpId[MAX_NPCSKILL];
 	int m_nAuraSkillExpFrames[MAX_NPCSKILL];
+	int m_nSyncedInstrumentSkillId;
+	int m_nSyncedInstrumentSkillLevel;
+	SPECIAL_SKILL_COOLDOWN m_SpecialCooldowns[MAX_SPECIAL_SKILL_COOLDOWN];
 public:
 	KSkillList();
 	~KSkillList();
@@ -58,6 +69,9 @@ public:
 			m_Skills[i].CurrentSkillLevel = 0;
 			m_Skills[i].SkillId = 0;
 			m_Skills[i].SkillLevel = 0;
+			m_Skills[i].SkillStatus = 0;
+			m_Skills[i].SkillCategory = 0;
+			m_Skills[i].TotalExp = 0;
 		}
 
 	};//Question :需要加！
@@ -112,6 +126,9 @@ public:
 		m_nAutoAuraCursor = 0;
 		memset(m_nAuraSkillExpId, 0, sizeof(m_nAuraSkillExpId));
 		memset(m_nAuraSkillExpFrames, 0, sizeof(m_nAuraSkillExpFrames));
+		m_nSyncedInstrumentSkillId = 0;
+		m_nSyncedInstrumentSkillLevel = 0;
+		memset(m_SpecialCooldowns, 0, sizeof(m_SpecialCooldowns));
 	};
 #ifndef _SERVER
 	void		SetSkillLevel(int nId, int nLevel);
@@ -130,6 +147,7 @@ public:
 	};
 	int			GetCurrentLevel(int nSkillID);
 	int			GetCount();
+	int			GetPersistentCount() const;
 	int			FindSame(int nSkillID);
 	int			FindFree();
 	BOOL		CanCast(int nSkillID, DWORD dwTime);
@@ -162,10 +180,22 @@ public:
 	static ULONGLONG GetPlayerSkillCooldownClock();
 	ULONGLONG GetPlayerSkillCooldownEndTime(int nSkillID);
 	BOOL RestorePlayerSkillCooldown(int nSkillID, ULONGLONG ullEndTime);
+	void RecordSpecialSkillCooldown(int nSkillID, ULONGLONG ullEndTimeMs);
+	ULONGLONG GetSpecialSkillCooldownEndTime(int nSkillID) const;
+	int ExportSpecialSkillCooldowns(SPECIAL_SKILL_COOLDOWN* pOut, int nCapacity);
+	void ImportSpecialSkillCooldowns(const SPECIAL_SKILL_COOLDOWN* pIn, int nCount);
 	void SyncPlayerSkillCooldown(int nSkillID);
 	BOOL SyncPlayerSkillCooldowns(int nSkillID = 0);
 	void	SyncPlayerSkill(int nIndex);
 	void	RefreshPlayerSkillLevels();
+	BOOL	SyncSpecialSkillAdd(int nSkillId, int nSkillLevel, BYTE btCategory, DWORD dwNextCastFrame);
+	BOOL	SyncSpecialSkillRemove(int nSkillId, BYTE btCategory);
+	BOOL	RefreshInstrumentActiveSkill(BOOL bSyncToClient = FALSE, BOOL bForceSync = FALSE);
+	void	RecordSyncedInstrumentSkill(int nSkillId, int nSkillLevel)
+	{
+		m_nSyncedInstrumentSkillId = nSkillId;
+		m_nSyncedInstrumentSkillLevel = nSkillLevel;
+	}
 	BOOL	AddItemStateBuff(int nSkillId, int nLevel, BOOL bSync = TRUE, BOOL bPeaceOnly = FALSE);
 	BOOL	AddPlayerSkillBuff(DWORD dwBuffId, int nSeconds, int nSkillId, int nValue, BOOL bAddTime, BOOL bSync = TRUE);
 	BOOL	RemovePlayerSkillBuff(DWORD dwBuffId, BOOL bSync = TRUE);

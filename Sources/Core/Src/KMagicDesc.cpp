@@ -576,6 +576,8 @@ static const CURRENT_MAGIC_NAME CurrentMagicNames[] =
 	{316, "magic_immune_stun"},
 	{318, "magic_chat_exempt_mana"},
 	{319, "magic_parry"},
+	{330, "magic_attack_damage_to_mana_p"},
+	{331, "magic_show_special_effect"},
 	{334, "magic_reduce_life_increase_p"},
 	{335, "magic_reduce_mana_increase_p"},
 	{338, "magic_no_miss_v"},

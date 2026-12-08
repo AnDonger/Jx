@@ -223,11 +223,11 @@ static BOOL IsItemTransactionFunction(const std::string& Function)
 		"GetMagicLevel", "GetRebirthCount", "GetEquippedItemCount", "CountInactivePlayerSkills",
 		"ActivatePlayerSkills", "UpgradeRebirthSkill", "QueuePlayerLevel",
 		"Say", "SayTask", "Talk", "MsgBox", "CloseDialog", "PutMessage", "Msg2Player", "WriteLog",
-		"HaveNormalItem", "HaveItem2", "IsExistItem", "DelNormalItem", "AddNormalItem", "AddNormalItem2", "AddNormalItemPile",
+		"HaveNormalItem", "HaveEquippedItem", "GetEquippedItemInfo", "AddEquippedInstrumentSpirit", "HaveItem2", "IsExistItem", "DelNormalItem", "AddNormalItem", "AddNormalItem2", "AddNormalItemPile",
 		"AddEventItem", "AddOwnExp", "GetMorphType", "SetItemAppearance", "GetExtPoint", "GetBit", "SetBit",
 		"GetCash", "Pay", "Earn", "GetCopperCashCount", "WasteCopperCash",
 		"GetTask", "SetTask", "GetTaskTemp", "SetTaskTemp", "GetTaskByte", "SetTaskByte",
-		"GetName", "GetLevel", "GetSex", "GetSeries", "GetPlayerType", "SystemTime",
+		"GetName", "GetLevel", "GetSex", "GetSeries", "GetPlayerType", "SystemTime", "GetYMD",
 		"IsSkillActived", "IsExistBuff", "HaveIBBuff", "GetIBBuffLeftTimes",
 		"AddBuff", "AddIBBuff", "CanAddIBBuff", "AddStateBuff", "RemoveStateBuff", "RemoveBuff",
 		"GetWorldPos", "GetFightState", "GetCamp", "GetPK", "GetUseItemInfo", "ConsumeUseItem", "TeleportWithItem",
@@ -291,7 +291,7 @@ BOOL g_IsNpcDeathScriptFunctionAllowed(const char* pszFunction)
 		"GetItemCount", "HaveEventItem", "GetTask", "SetTask", "GetTaskTemp", "SetTaskTemp", "GetTaskByte", "SetTaskByte",
 		"GetBit", "SetBit", "GetByte", "SetByte",
 		"GetName", "GetLevel", "GetSeries", "GetPlayerType", "GetWorldPos", "GetPos", "GetPK", "GetMorphType",
-		"HaveNormalItem", "IsExistItem", "AddNormalItem", "AddNormalItemPile", "AddEventItem", "DelNormalItem", "AddOwnExp",
+		"HaveNormalItem", "HaveEquippedItem", "GetEquippedItemInfo", "IsExistItem", "AddNormalItem", "AddNormalItemPile", "AddEventItem", "DelNormalItem", "AddOwnExp",
 		"Msg2Player", "WriteLog", "TaskNote", "TopMessage", "ScrollMessage", "SystemTime"
 	};
 	for (int i = 0; i < sizeof(Names) / sizeof(Names[0]); i++)

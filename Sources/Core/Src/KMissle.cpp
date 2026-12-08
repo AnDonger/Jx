@@ -1175,6 +1175,11 @@ BOOL KMissle::ProcessDamage(int nNpcId)
 	
 	if (m_pMagicAttribsData) 
 	{
+		const KSkill* pSkill = (m_nSkillId > 0 && m_nSkillId < MAX_SKILL && m_nLevel > 0 && m_nLevel < MAX_SKILLLEVEL)
+			? (const KSkill*)g_SkillManager.GetSkill(m_nSkillId, m_nLevel) : NULL;
+		if (pSkill && pSkill->IsMonsterImmune() &&
+			nNpcId > 0 && nNpcId < MAX_NPC && Npc[nNpcId].m_Kind != kind_player)
+			return FALSE;
 		int nOldLife = Npc[nNpcId].m_CurrentLife;
 		BOOL bReceived = Npc[nNpcId].ReceiveDamage(m_nLauncher, m_bIsMelee, m_pMagicAttribsData->m_pDamageMagicAttribs, m_bUseAttackRating, m_nDoHurtPercent);
 		TraceMissleImpact(*this, bReceived ? "hit" : "rejected-hit", nNpcId, nOldLife, bReceived);

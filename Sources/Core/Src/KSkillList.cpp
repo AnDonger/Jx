@@ -11,6 +11,9 @@
 #include "KSkills.h"
 #include "KPlayer.h"
 #include "KNpcAttribModify.h"
+#include "KItemSet.h"
+#include "KItem.h"
+#include "KItemGenerator.h"
 #include <time.h>
 #include <limits.h>
 
@@ -29,6 +32,9 @@ KSkillList::KSkillList()
 	m_nAutoAuraCursor = 0;
 	memset(m_nAuraSkillExpId, 0, sizeof(m_nAuraSkillExpId));
 	memset(m_nAuraSkillExpFrames, 0, sizeof(m_nAuraSkillExpFrames));
+	m_nSyncedInstrumentSkillId = 0;
+	m_nSyncedInstrumentSkillLevel = 0;
+	memset(m_SpecialCooldowns, 0, sizeof(m_SpecialCooldowns));
 }
 
 KSkillList::~KSkillList()
@@ -118,6 +124,17 @@ int KSkillList::GetCount()
 		{
 			nCount++;
 		}
+	}
+	return nCount;
+}
+
+int KSkillList::GetPersistentCount() const
+{
+	int nCount = 0;
+	for (int i = 1; i < MAX_NPCSKILL; i++)
+	{
+		if (m_Skills[i].SkillId > 0 && m_Skills[i].SkillCategory == 0)
+			nCount++;
 	}
 	return nCount;
 }
@@ -265,6 +282,8 @@ int KSkillList::GetCurrentLevel(int nSkillID)
 	if (i)
 	{
 		int nLevel = m_Skills[i].CurrentSkillLevel;
+		if (m_Skills[i].SkillCategory == 2)
+			return nLevel;
 		if (nLevel > 0 && m_Skills[i].SkillStatus == 3 && m_nNpcIndex > 0 &&
 			m_nNpcIndex < MAX_NPC && Npc[m_nNpcIndex].IsPlayer())
 		{
@@ -336,6 +355,8 @@ void KSkillList::SetNextCastTime(int nSkillID, DWORD dwTime, BOOL bSync)
 				m_Skills[j].NextCastTime = dwTime;
 		}
 	}
+	if (m_Skills[i].SkillCategory != 0)
+		RecordSpecialSkillCooldown(nSkillID, GetPlayerSkillCooldownEndTime(nSkillID));
 
 	if (bSync)
 		SyncPlayerSkillCooldown(nSkillID);
@@ -404,6 +425,94 @@ BOOL KSkillList::RestorePlayerSkillCooldown(int nSkillID, ULONGLONG ullEndTime)
 		return FALSE;
 	m_Skills[nIndex].NextCastTime = dwFrames ? SubWorld[nWorld].m_dwCurrentTime + dwFrames : 0;
 	return TRUE;
+}
+
+void KSkillList::RecordSpecialSkillCooldown(int nSkillID, ULONGLONG ullEndTimeMs)
+{
+	if (nSkillID <= 0 || nSkillID >= MAX_SKILL)
+		return;
+	ULONGLONG ullNow = GetPlayerSkillCooldownClock();
+	int nExisting = -1;
+	int nFree = -1;
+	int nEarliest = 0;
+	for (int i = 0; i < MAX_SPECIAL_SKILL_COOLDOWN; i++)
+	{
+		if (m_SpecialCooldowns[i].SkillId == (DWORD)nSkillID)
+		{
+			nExisting = i;
+			break;
+		}
+		if (m_SpecialCooldowns[i].SkillId == 0 || m_SpecialCooldowns[i].EndTimeMs <= ullNow)
+		{
+			if (nFree < 0)
+				nFree = i;
+		}
+		if (m_SpecialCooldowns[i].EndTimeMs < m_SpecialCooldowns[nEarliest].EndTimeMs)
+			nEarliest = i;
+	}
+	if (ullEndTimeMs <= ullNow)
+	{
+		if (nExisting >= 0)
+		{
+			m_SpecialCooldowns[nExisting].SkillId = 0;
+			m_SpecialCooldowns[nExisting].EndTimeMs = 0;
+		}
+		return;
+	}
+	int nSlot = nExisting >= 0 ? nExisting : (nFree >= 0 ? nFree : nEarliest);
+	m_SpecialCooldowns[nSlot].SkillId = (DWORD)nSkillID;
+	m_SpecialCooldowns[nSlot].EndTimeMs = ullEndTimeMs;
+}
+
+ULONGLONG KSkillList::GetSpecialSkillCooldownEndTime(int nSkillID) const
+{
+	if (nSkillID <= 0 || nSkillID >= MAX_SKILL)
+		return 0;
+	ULONGLONG ullNow = GetPlayerSkillCooldownClock();
+	for (int i = 0; i < MAX_SPECIAL_SKILL_COOLDOWN; i++)
+	{
+		if (m_SpecialCooldowns[i].SkillId == (DWORD)nSkillID)
+			return m_SpecialCooldowns[i].EndTimeMs > ullNow ? m_SpecialCooldowns[i].EndTimeMs : 0;
+	}
+	return 0;
+}
+
+int KSkillList::ExportSpecialSkillCooldowns(SPECIAL_SKILL_COOLDOWN* pOut, int nCapacity)
+{
+	for (int i = 1; i < MAX_NPCSKILL; i++)
+	{
+		if (m_Skills[i].SkillId > 0 && m_Skills[i].SkillCategory != 0)
+			RecordSpecialSkillCooldown(m_Skills[i].SkillId, GetPlayerSkillCooldownEndTime(m_Skills[i].SkillId));
+	}
+	ULONGLONG ullNow = GetPlayerSkillCooldownClock();
+	int nCount = 0;
+	for (int i = 0; i < MAX_SPECIAL_SKILL_COOLDOWN; i++)
+	{
+		if (m_SpecialCooldowns[i].SkillId == 0 || m_SpecialCooldowns[i].EndTimeMs <= ullNow)
+		{
+			m_SpecialCooldowns[i].SkillId = 0;
+			m_SpecialCooldowns[i].EndTimeMs = 0;
+			continue;
+		}
+		if (pOut && nCount < nCapacity)
+			pOut[nCount++] = m_SpecialCooldowns[i];
+	}
+	return nCount;
+}
+
+void KSkillList::ImportSpecialSkillCooldowns(const SPECIAL_SKILL_COOLDOWN* pIn, int nCount)
+{
+	memset(m_SpecialCooldowns, 0, sizeof(m_SpecialCooldowns));
+	if (!pIn || nCount <= 0)
+		return;
+	ULONGLONG ullNow = GetPlayerSkillCooldownClock();
+	int nWrite = 0;
+	for (int i = 0; i < nCount && nWrite < MAX_SPECIAL_SKILL_COOLDOWN; i++)
+	{
+		if (pIn[i].SkillId == 0 || pIn[i].SkillId >= MAX_SKILL || pIn[i].EndTimeMs <= ullNow)
+			continue;
+		m_SpecialCooldowns[nWrite++] = pIn[i];
+	}
 }
 
 void KSkillList::SyncPlayerSkillCooldown(int nSkillID)
@@ -856,7 +965,7 @@ int	KSkillList::UpdateDBSkillList(BYTE * pSkillBuffer)
 	TDBSkillData * pSkillData = (TDBSkillData *) pSkillBuffer;
 	for (int i = 0 ; i < MAX_NPCSKILL; i ++)
 	{
-		if (m_Skills[i].SkillId > 0)
+		if (m_Skills[i].SkillId > 0 && m_Skills[i].SkillCategory == 0)
 		{
 			pSkillData->m_nSkillId = m_Skills[i].SkillId;
 			pSkillData->m_nSkillLevel = m_Skills[i].SkillLevel;
@@ -1177,6 +1286,11 @@ void KSkillList::RefreshPlayerSkillLevels()
 		NPCSKILL& Skill = m_Skills[i];
 		if (!Skill.SkillId)
 			continue;
+		if (Skill.SkillCategory == 2)
+		{
+			Skill.CurrentSkillLevel = Skill.SkillLevel;
+			continue;
+		}
 		int nBonus = 0;
 		if (Skill.SkillStatus == 3)
 		{
@@ -1279,6 +1393,147 @@ BOOL KSkillList::IsValidPlayerSkillBuffData(DWORD dwBuffId, int nSkillId, int nV
 	case 23: return nValue >= 1 && nValue <= 5 && (dwBuffId != 8 || nSkillId > 0);
 	default: return FALSE;
 	}
+}
+
+BOOL KSkillList::SyncSpecialSkillAdd(int nSkillId, int nSkillLevel, BYTE btCategory, DWORD dwNextCastFrame)
+{
+	if (m_nNpcIndex <= 0 || m_nNpcIndex >= MAX_NPC || !Npc[m_nNpcIndex].IsPlayer() || !g_pServer)
+		return FALSE;
+	if (nSkillId <= 0 || nSkillId >= MAX_SKILL || nSkillLevel <= 0)
+		return FALSE;
+	int nPlayer = Npc[m_nNpcIndex].GetPlayerIdx();
+	if (nPlayer <= 0 || nPlayer >= MAX_PLAYER || Player[nPlayer].m_nNetConnectIdx < 0)
+		return FALSE;
+	GAME_SPECIAL_SKILL_SYNC Packet = {};
+	Packet.ProtocolType = 0xF8;
+	Packet.Length = sizeof(Packet) - 1;
+	Packet.SubType = 0x06;
+	Packet.SkillId = (WORD)nSkillId;
+	Packet.SkillLevel = (BYTE)min(MAX_SKILLLEVEL - 1, nSkillLevel);
+	Packet.SkillStatus = 3;
+	Packet.SkillCategory = btCategory;
+	Packet.NextCastFrame = dwNextCastFrame;
+	return SUCCEEDED(g_pServer->PackDataToClient(Player[nPlayer].m_nNetConnectIdx, &Packet, sizeof(Packet)));
+}
+
+BOOL KSkillList::SyncSpecialSkillRemove(int nSkillId, BYTE btCategory)
+{
+	if (m_nNpcIndex <= 0 || m_nNpcIndex >= MAX_NPC || !Npc[m_nNpcIndex].IsPlayer() || !g_pServer)
+		return FALSE;
+	if (nSkillId <= 0 || nSkillId >= MAX_SKILL)
+		return FALSE;
+	int nPlayer = Npc[m_nNpcIndex].GetPlayerIdx();
+	if (nPlayer <= 0 || nPlayer >= MAX_PLAYER || Player[nPlayer].m_nNetConnectIdx < 0)
+		return FALSE;
+	GAME_SPECIAL_SKILL_SYNC Packet = {};
+	Packet.ProtocolType = 0xF8;
+	Packet.Length = sizeof(Packet) - 1;
+	Packet.SubType = 0x07;
+	Packet.SkillId = (WORD)nSkillId;
+	Packet.SkillCategory = btCategory;
+	return SUCCEEDED(g_pServer->PackDataToClient(Player[nPlayer].m_nNetConnectIdx, &Packet, sizeof(Packet)));
+}
+
+BOOL KSkillList::RefreshInstrumentActiveSkill(BOOL bSyncToClient, BOOL bForceSync)
+{
+	if (m_nNpcIndex <= 0 || m_nNpcIndex >= MAX_NPC || !Npc[m_nNpcIndex].IsPlayer())
+		return FALSE;
+	int nPlayer = Npc[m_nNpcIndex].GetPlayerIdx();
+	if (nPlayer <= 0 || nPlayer >= MAX_PLAYER)
+		return FALSE;
+
+	int nDesiredId = 0;
+	int nDesiredLevel = 0;
+	int nEquip = Player[nPlayer].m_ItemList.GetEquipment(itempart_instrument);
+	if (nEquip > 0 && nEquip < MAX_ITEM &&
+		Item[nEquip].GetGenre() == item_equip &&
+		Item[nEquip].GetDetailType() == equip_instrument &&
+		Item[nEquip].GetDurability() != 0)
+	{
+		int nSkillId = Item[nEquip].GetActiveSkillID();
+		int nGrowth = Item[nEquip].GetInstrumentGrowth();
+		const KInstrumentGrowthRule* pRule = ItemGen.GetInstrumentGrowthRule(
+			Item[nEquip].GetGeneratorParam()->nVersion, nGrowth);
+		if (nSkillId > 0 && nSkillId < MAX_SKILL && pRule && pRule->nSkillLevel > 0)
+		{
+			nDesiredId = nSkillId;
+			nDesiredLevel = min(MAX_SKILLLEVEL - 1, pRule->nSkillLevel);
+		}
+	}
+
+	int nExistingSlot = 0;
+	for (int i = 1; i < MAX_NPCSKILL; i++)
+	{
+		if (m_Skills[i].SkillId <= 0 || m_Skills[i].SkillCategory != 2)
+			continue;
+		if (m_Skills[i].SkillId == nDesiredId && nExistingSlot == 0)
+		{
+			nExistingSlot = i;
+		}
+		else
+		{
+			RecordSpecialSkillCooldown(m_Skills[i].SkillId, GetPlayerSkillCooldownEndTime(m_Skills[i].SkillId));
+			ZeroMemory(&m_Skills[i], sizeof(NPCSKILL));
+		}
+	}
+
+	if (nDesiredId > 0)
+	{
+		int nSlot = nExistingSlot;
+		if (nSlot == 0)
+		{
+			// 保留已占用的同一SkillId只更新字段；新槽位清零旧残留（保留同SkillId冷却）。
+			nSlot = FindSame(nDesiredId);
+			if (nSlot == 0)
+			{
+				nSlot = FindFree();
+				if (nSlot > 0 && nSlot < MAX_NPCSKILL)
+					ZeroMemory(&m_Skills[nSlot], sizeof(NPCSKILL));
+			}
+		}
+		if (nSlot > 0 && nSlot < MAX_NPCSKILL)
+		{
+			m_Skills[nSlot].SkillId = nDesiredId;
+			m_Skills[nSlot].SkillLevel = nDesiredLevel;
+			m_Skills[nSlot].CurrentSkillLevel = nDesiredLevel;
+			m_Skills[nSlot].SkillStatus = 3;
+			m_Skills[nSlot].SkillCategory = 2;
+			m_Skills[nSlot].TotalExp = 0;
+			if (!GetPlayerSkillCooldownFrames(nDesiredId))
+			{
+				ULONGLONG ullEnd = GetSpecialSkillCooldownEndTime(nDesiredId);
+				if (ullEnd > 0)
+					RestorePlayerSkillCooldown(nDesiredId, ullEnd);
+			}
+		}
+		else
+		{
+			nDesiredId = 0;
+			nDesiredLevel = 0;
+		}
+	}
+
+	if (bSyncToClient && Player[nPlayer].m_bFinishLoading &&
+		(bForceSync || nDesiredId != m_nSyncedInstrumentSkillId || nDesiredLevel != m_nSyncedInstrumentSkillLevel))
+	{
+		if (m_nSyncedInstrumentSkillId > 0 &&
+			(nDesiredId != m_nSyncedInstrumentSkillId || nDesiredLevel < m_nSyncedInstrumentSkillLevel))
+		{
+			SyncSpecialSkillRemove(m_nSyncedInstrumentSkillId, 2);
+		}
+		if (nDesiredId > 0)
+		{
+			DWORD dwFrames = GetPlayerSkillCooldownFrames(nDesiredId);
+			int nWorld = Npc[m_nNpcIndex].m_SubWorldIndex;
+			DWORD dwNextCast = (dwFrames > 0 && nWorld >= 0 && nWorld < MAX_SUBWORLD) ?
+				SubWorld[nWorld].m_dwCurrentTime + dwFrames : 0;
+			SyncSpecialSkillAdd(nDesiredId, nDesiredLevel, 2, dwNextCast);
+			if (dwFrames > 0)
+				SyncPlayerSkillCooldowns(nDesiredId);
+		}
+		RecordSyncedInstrumentSkill(nDesiredId, nDesiredLevel);
+	}
+	return TRUE;
 }
 
 BOOL KSkillList::AddItemStateBuff(int nSkillId, int nLevel, BOOL bSync, BOOL bPeaceOnly)

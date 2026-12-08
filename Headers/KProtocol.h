@@ -379,7 +379,7 @@ struct GAME_SKILL_SYNC_DATA
 {
 	WORD SkillId;
 	BYTE SkillLevel;
-	BYTE unknown_1;
+	BYTE unknown_1;			// 客户端 7C5F60 写入 NPCSKILL+0x44；法器主动技能改由 0xF8 0x06/0x07 同步到 +0x40。
 	BYTE SkillStatus;
 	DWORD TotalExp;
 };
@@ -407,6 +407,19 @@ struct GAME_SKILL_COOLDOWN_LIST_HEADER
 	WORD Length;
 	BYTE SubType;
 	BYTE Count;
+};
+
+// 扩展特殊/法器主动技能同步：F8/06 添加或更新（写入 NPCSKILL+0x40），F8/07 移除并清除。
+struct GAME_SPECIAL_SKILL_SYNC
+{
+	BYTE ProtocolType;		// 0xF8
+	WORD Length;			// sizeof(GAME_SPECIAL_SKILL_SYNC) - 1 = 12
+	BYTE SubType;			// 0x06=添加/更新, 0x07=移除
+	WORD SkillId;			// +4
+	BYTE SkillLevel;		// +6
+	BYTE SkillStatus;		// +7 (0x06 填 3)
+	BYTE SkillCategory;		// +8 (1 或 2；2=法器主动技能)
+	DWORD NextCastFrame;	// +9 (0x06 冷却目标世界帧或 0)
 };
 
 // 当前客户端 7BE0E0 / 712450：状态、累计熟练度、技能号、永久等级。
@@ -482,7 +495,7 @@ struct GAME_ITEM_SOCKETS_SYNC
 {
 	BYTE ProtocolType;
 	DWORD ID;
-	DWORD unknown_1;		// +5, extra growth data consumed by 73EB00; unsupported items use their zero initial state.
+	DWORD GrowthSpiritData;	// +5, detail14 instrument growth/spirit (low16=spirit, bits16..23=growth%); consumed by 73F690.
 	DWORD unknown_2;		// +9, not read by current 7C5380.
 	GAME_ITEM_SOCKET_SYNC_DATA Sockets[4];	// +13, gem ID then socket type ID.
 	DWORD GemSeeds[4];	// +29, independent gem attribute seeds.
@@ -1087,11 +1100,24 @@ static_assert(sizeof(GAME_SKILL_SYNC_DATA) == 9, "45 skill record");
 static_assert(sizeof(GAME_SKILL_COOLDOWN_SYNC) == 11, "F8/2D skill cooldown");
 static_assert(sizeof(GAME_SKILL_COOLDOWN_RECORD) == 6, "F8/4B cooldown record");
 static_assert(sizeof(GAME_SKILL_COOLDOWN_LIST_HEADER) == 5, "F8/4B cooldown header");
+static_assert(sizeof(GAME_SPECIAL_SKILL_SYNC) == 13, "F8/06-07 special skill sync");
 static_assert(sizeof(GAME_ITEM_SYNC) == 58, "CB item sync");
 static_assert(sizeof(GAME_ITEM_SOCKET_SYNC_DATA) == 4, "F4 socket record");
+struct GAME_INSTRUMENT_SPIRIT_SYNC
+{
+	BYTE ProtocolType;		// 0xF8
+	WORD Length;			// sizeof - 1 = 12
+	BYTE Subtype;			// 0x4D
+	DWORD ItemID;
+	DWORD DeltaSpirit;
+	BYTE ByItemID;			// 0 = equipped instrument, 1 = lookup by ItemID
+};
+
 static_assert(sizeof(GAME_ITEM_SOCKETS_SYNC) == 65, "F4 item sockets");
+static_assert(offsetof(GAME_ITEM_SOCKETS_SYNC, GrowthSpiritData) == 5, "F4 growth spirit offset");
 static_assert(offsetof(GAME_ITEM_SOCKETS_SYNC, Sockets) == 13, "F4 socket offset");
 static_assert(offsetof(GAME_ITEM_SOCKETS_SYNC, GemSeeds) == 29, "F4 seed offset");
+static_assert(sizeof(GAME_INSTRUMENT_SPIRIT_SYNC) == 13, "F8 4D instrument spirit sync");
 static_assert(sizeof(GAME_AURA_SKILL_SYNC) == 25, "90 aura skill sync");
 static_assert(sizeof(GAME_NPC_STATE_SYNC) == 13, "8A state graphics sync");
 static_assert(offsetof(GAME_NPC_STATE_SYNC, ID) == 9, "8A entity offset");

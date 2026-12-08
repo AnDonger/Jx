@@ -129,6 +129,7 @@ private:
 												//		   1表示不能骑马
 												//		   2表示必须骑马
 	int					m_nDoHurtPercent;		//每次命中触发受伤动作的概率（0～100）
+	BOOL				m_bMonsterImmune;		//MonsterImmune: 1=对普通怪物免疫
 
 public:
 	KSkill();
@@ -143,6 +144,7 @@ public:
 	BOOL				IsTargetEnemy()const{return m_bTargetEnemy;};
 	BOOL				IsTargetAlly()const{return m_bTargetAlly;};
 	BOOL				IsTargetObj()const{return m_bTargetObj;};
+	BOOL				IsMonsterImmune()const{return m_bMonsterImmune;};
 	BOOL				IsNeedShadow()const{	return m_bNeedShadow;};
 	int					GetMaxTimes()const{  return m_nMaxTimes;};
 	static	int			GetSkillIdFromName(char * szSkillName);

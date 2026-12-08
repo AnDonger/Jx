@@ -972,7 +972,7 @@ void KPlayer::ApplyRebirth(int nRetainPercent, int nInnateSkill)
 	{
 		NPCSKILL& Skill = Skills.m_Skills[i];
 		const PLAYER_SKILL_RULE* Rule = g_SkillManager.GetPlayerRule(Skill.SkillId);
-		if (Rule && !Rule->BaseSkill && Skill.SkillStatus == 3)
+		if (Rule && !Rule->BaseSkill && Skill.SkillCategory == 0 && Skill.SkillStatus == 3)
 			Skill.SkillStatus = 4;
 	}
 	NPCSKILL& Innate = Skills.m_Skills[Skills.FindSame(nInnateSkill)];
@@ -1085,14 +1085,15 @@ BOOL KPlayer::SendSyncData_Skill()
 	sSkill.ProtocolType = s2c_synccurplayerskill;
 
 	int nCount = 0;
-	for (int i = 1; i < MAX_NPCSKILL; i++)
+	for (int i = 1; i < MAX_NPCSKILL && nCount < MAX_NPCSKILL; i++)
 	{
 		const NPCSKILL &Skill = Npc[m_nIndex].m_SkillList.m_Skills[i];
-		if (Skill.SkillId <= 0)
+		if (Skill.SkillId <= 0 || Skill.SkillCategory != 0)
 			continue;
 
 		sSkill.m_sAllSkill[nCount].SkillId = Skill.SkillId;
 		sSkill.m_sAllSkill[nCount].SkillLevel = Skill.SkillLevel;
+		sSkill.m_sAllSkill[nCount].unknown_1 = 0;
 		sSkill.m_sAllSkill[nCount].SkillStatus = Skill.SkillStatus ? Skill.SkillStatus : 1;
 		sSkill.m_sAllSkill[nCount].TotalExp = Skill.TotalExp;
 		nCount++;
@@ -1101,6 +1102,9 @@ BOOL KPlayer::SendSyncData_Skill()
 
 	if (SUCCEEDED(g_pServer->PackDataToClient(m_nNetConnectIdx, (BYTE*)&sSkill, sSkill.m_wProtocolLong + 1)))
 	{
+		Npc[m_nIndex].m_SkillList.RecordSyncedInstrumentSkill(0, 0);
+		if (m_bClientSyncReady)
+			Npc[m_nIndex].m_SkillList.RefreshInstrumentActiveSkill(TRUE, TRUE);
 		Npc[m_nIndex].m_SkillList.SyncPlayerSkillBuffs(TRUE);
 		return Npc[m_nIndex].m_SkillList.SyncPlayerSkillCooldowns();
 	}
@@ -4652,6 +4656,7 @@ void KPlayer::SendEquipItemInfo(int nTargetPlayer)
 		Target.Version = Source.m_GeneratorParam.nVersion;
 		Target.RandomSeed = Source.m_GeneratorParam.uRandomSeed;
 		Target.UpgradeData = Source.m_dwUpgradeData;
+		Target.GrowthSpiritData = Source.GetGrowthSpiritData();
 		Target.StateFlags = Source.m_btStateFlags;
 		Target.ValidityStartTime = Source.GetValidityStartTime();
 		Target.BindingMode = Source.m_btBindingMode;
@@ -4927,6 +4932,7 @@ void	KPlayer::LaunchPlayer()
 	this->ExecuteScript("\\script\\gmscript.lua","main");
 	// Send the first UI state snapshot only after c2s_syncend.
 	m_bClientSyncReady = TRUE;
+	Npc[m_nIndex].m_SkillList.RefreshInstrumentActiveSkill(TRUE, TRUE);
 	Npc[m_nIndex].SyncStateSkillEffects();
 	SendPetSyncData(m_nNetConnectIdx, TRUE);
 }

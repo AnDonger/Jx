@@ -119,6 +119,8 @@ BOOL LoadRecord(IN KTabFile* pTF, IN int nRow,
 
 KLibOfBPT::KLibOfBPT()
 {
+	ZeroMemory(m_InstrumentGrowth, sizeof(m_InstrumentGrowth));
+	m_nInstrumentGrowthCount = 0;
 }
 
 KLibOfBPT::~KLibOfBPT()
@@ -275,6 +277,35 @@ BOOL KLibOfBPT::Init(int nVersion)
 	if (nVersion >= 1)
 		LoadUpgradeAttrib(nVersion, 14, 0, "fa_qi_qiang_hua_biao.txt");
 	LoadUpgradeAttrib(nVersion, 15, 0, "zhou_yin_qiang_hua_shu_zhi_biao.txt");
+
+	ZeroMemory(m_InstrumentGrowth, sizeof(m_InstrumentGrowth));
+	m_nInstrumentGrowthCount = 0;
+	char szGrowthPath[160];
+	sprintf(szGrowthPath, "\\settings\\item\\%03d\\fa_qi_cheng_chang_du_shu_xing_biao.txt", nVersion);
+	KTabFile GrowthTable;
+	if (!GrowthTable.Load(szGrowthPath))
+		GrowthTable.Load("\\settings\\item\\fa_qi_cheng_chang_du_shu_xing_biao.txt");
+	if (GrowthTable.GetHeight() >= 2)
+	{
+		for (int nRow = 2; nRow <= GrowthTable.GetHeight(); nRow++)
+		{
+			int nGrowth = -1;
+			GrowthTable.GetInteger(nRow, 1, -1, &nGrowth);
+			if (nGrowth < 0 || nGrowth > 100)
+				continue;
+			KInstrumentGrowthRule& Rule = m_InstrumentGrowth[nGrowth];
+			Rule.nGrowth = nGrowth;
+			GrowthTable.GetInteger(nRow, 2, 0, &Rule.nNeedSpirit);
+			GrowthTable.GetInteger(nRow, 3, 0, &Rule.nMagicPercent);
+			GrowthTable.GetInteger(nRow, 4, 0, &Rule.nSkillLevel);
+			GrowthTable.GetInteger(nRow, 5, 0, &Rule.nNextSkillGrowth);
+			GrowthTable.GetInteger(nRow, 6, 0, &Rule.nHiddenPercent[0]);
+			GrowthTable.GetInteger(nRow, 7, 0, &Rule.nHiddenPercent[1]);
+			GrowthTable.GetInteger(nRow, 8, 0, &Rule.nHiddenPercent[2]);
+			if (nGrowth + 1 > m_nInstrumentGrowthCount)
+				m_nInstrumentGrowthCount = nGrowth + 1;
+		}
+	}
 
 	return TRUE;
 }
@@ -1520,6 +1551,21 @@ BOOL KBPT_Equipment::LoadRecord(int i, KTabFile* pTF)
 			sprintf(szColumn, "需求属性%d数值", n + 1);
 			pTF->GetInteger(nRow, szColumn, 0, &pBuf->m_aryPropReq[n].nPara);
 		}
+		for (int n = 0; n < 3; n++)
+		{
+			char szColumn[64];
+			sprintf(szColumn, "隐藏属性%d类型", n + 1);
+			if (pTF->FindColumn(szColumn) > 0)
+			{
+				pTF->GetInteger(nRow, szColumn, 0, &pBuf->m_aryPropHidden[n].nType);
+				sprintf(szColumn, "隐藏属性%d最小值", n + 1);
+				pTF->GetInteger(nRow, szColumn, 0, &pBuf->m_aryPropHidden[n].sRange.nMin);
+				sprintf(szColumn, "隐藏属性%d最大值", n + 1);
+				pTF->GetInteger(nRow, szColumn, 0, &pBuf->m_aryPropHidden[n].sRange.nMax);
+			}
+		}
+		if (pTF->FindColumn("可激活技能ID") > 0)
+			pTF->GetInteger(nRow, "可激活技能ID", 0, &pBuf->m_nActiveSkillID);
 		return TRUE;
 	}
 	const PROPINFO	aryPI[] =
@@ -2295,4 +2341,16 @@ int KLibOfBPT::GetUpgradeAttribValue(int nDetail, int nClass, int nGroup, int nA
 	std::map<__int64, UpgradeAttrib>::const_iterator it =
 		m_UpgradeAttrib.find(UpgradeAttribKey(nDetail, nClass, nGroup, nAttrib));
 	return it == m_UpgradeAttrib.end() ? 0 : it->second.nTotal[nCount - 1];
+}
+
+const KInstrumentGrowthRule* KLibOfBPT::GetInstrumentGrowthRule(int nGrowth) const
+{
+	if (nGrowth < 0 || nGrowth >= m_nInstrumentGrowthCount)
+		return NULL;
+	return &m_InstrumentGrowth[nGrowth];
+}
+
+int KLibOfBPT::GetInstrumentGrowthMax() const
+{
+	return m_nInstrumentGrowthCount > 0 ? m_nInstrumentGrowthCount - 1 : 0;
 }

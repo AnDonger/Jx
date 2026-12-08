@@ -114,6 +114,8 @@ public:
 	void		SyncItemCount(int nIdx);
 	void		SyncItem(int nIdx, BOOL bRefresh = FALSE);
 	void		SyncItemSockets(int nIdx, int nClient = -1);
+	void		SyncInstrumentSpiritDelta(int nIdx, int nDeltaSpirit, BOOL bByItemID = FALSE);
+	BOOL		AddEquippedInstrumentSpirit(int nDeltaSpirit);
 	BOOL		CommitTrade(KItemList& Other);
 	void		SyncTradeInventory();
 	int		ReforgeItem(int nIdx, int nParticular, int nLevel, int nCostGenre, int nCostDetail, int nCostParticular, int nCostLevel, int nMaterialCount, int nCopperCount);

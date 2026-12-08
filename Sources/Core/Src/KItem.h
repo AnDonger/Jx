@@ -151,6 +151,7 @@ private:
 	KItemNormalAttrib	m_aryBaseAttrib[10];		// 道具的基础属性
 	KItemNormalAttrib	m_aryRequireAttrib[6];	// 道具的需求属性
 	KItemNormalAttrib	m_aryMagicAttrib[6];	// 道具的魔法属性
+	KItemNormalAttrib	m_aryHiddenAttrib[3];	// 法器隐藏属性1~3
 
 // 以下是辅助性的成员变量
 public:
@@ -159,6 +160,8 @@ private:
 	int		m_nIndex;							// 自身在道具数组中的索引
 	DWORD	m_dwID;								// 独立的ID，用于客户端与服务器端的交流
 	DWORD	m_dwUpgradeData;
+	DWORD	m_dwGrowthSpiritData;			// detail14法器低16位聚灵值、bits16..23成长度
+	int		m_nActiveSkillID;				// 法器可激活技能ID
 	DWORD	m_dwValidityStartTime;			// 获得时的Unix秒；重登及拆分保留。
 	int		m_nExistDays;
 	BYTE	m_btGenerationFlags;
@@ -212,6 +215,33 @@ public:
 	BYTE	GetGenerationFlags() const { return m_btGenerationFlags; };
 	KItemNormalAttrib GetAppliedAttrib(const KItemNormalAttrib& Attrib, BOOL bMagic = FALSE) const;
 	DWORD	GetUpgradeData() const { return m_dwUpgradeData; };
+	DWORD	GetGrowthSpiritData() const { return m_dwGrowthSpiritData; };
+	int		GetInstrumentGrowth() const { return (int)((m_dwGrowthSpiritData >> 16) & 0xFF); };
+	int		GetInstrumentSpirit() const { return (int)(m_dwGrowthSpiritData & 0xFFFF); };
+	int		GetActiveSkillID() const { return m_nActiveSkillID; };
+	void	SetGrowthSpiritData(DWORD dwData)
+	{
+		if (GetGenre() != item_equip || GetDetailType() != equip_instrument)
+		{
+			m_dwGrowthSpiritData = 0;
+			return;
+		}
+		m_dwGrowthSpiritData = dwData & 0x00FFFFFFu;
+	}
+	void	SetInstrumentGrowthSpirit(int nGrowth, int nSpirit)
+	{
+		if (GetGenre() != item_equip || GetDetailType() != equip_instrument)
+		{
+			m_dwGrowthSpiritData = 0;
+			return;
+		}
+		if (nGrowth < 0) nGrowth = 0;
+		if (nGrowth > 100) nGrowth = 100;
+		if (nSpirit < 0) nSpirit = 0;
+		if (nSpirit > 65535) nSpirit = 65535;
+		m_dwGrowthSpiritData = (((DWORD)nGrowth & 0xFFu) << 16) | ((DWORD)nSpirit & 0xFFFFu);
+	}
+	static BOOL SimulateInstrumentSpiritGain(int nVersion, int nCurGrowth, int nCurSpirit, int nDeltaSpirit, int* pnNewGrowth, int* pnNewSpirit, int* pnAppliedDelta = NULL);
 	const KItemSocket* GetSocket(int nSlot) const
 	{
 		return nSlot >= 0 && nSlot < 4 ? &m_Sockets[nSlot] : NULL;

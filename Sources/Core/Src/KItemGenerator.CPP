@@ -153,6 +153,18 @@ int KItemGenerator::GetUpgradeAttribValue(const KItem& Data, int nAttrib)
 		Data.GetUpgradeData() >> 8, nAttrib, nCount) : 0;
 }
 
+const KInstrumentGrowthRule* KItemGenerator::GetInstrumentGrowthRule(int nVersion, int nGrowth)
+{
+	KLibOfBPT* pLibrary = GetVersionLibrary(nVersion);
+	return pLibrary ? pLibrary->GetInstrumentGrowthRule(nGrowth) : NULL;
+}
+
+int KItemGenerator::GetInstrumentGrowthMax(int nVersion)
+{
+	KLibOfBPT* pLibrary = GetVersionLibrary(nVersion);
+	return pLibrary ? pLibrary->GetInstrumentGrowthMax() : 0;
+}
+
 BOOL KItemGenerator::UsesClassMagicWeights(int nVersion)
 {
 	KLibOfBPT* pLibrary = GetVersionLibrary(nVersion);

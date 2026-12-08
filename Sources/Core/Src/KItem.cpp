@@ -31,10 +31,13 @@ KItem::KItem()
 	::memset(m_aryBaseAttrib,    0, sizeof(m_aryBaseAttrib));
 	::memset(m_aryRequireAttrib, 0, sizeof(m_aryRequireAttrib));
 	::memset(m_aryMagicAttrib,   0, sizeof(m_aryMagicAttrib));
+	::memset(m_aryHiddenAttrib,  0, sizeof(m_aryHiddenAttrib));
 	::memset(&m_GeneratorParam,	 0, sizeof(m_GeneratorParam));
 	m_nCurrentDur = -1;
 	m_nStackCount = 1;
 	m_dwUpgradeData = 0;
+	m_dwGrowthSpiritData = 0;
+	m_nActiveSkillID = 0;
 	ClearSockets();
 	m_btGenerationFlags = 0;
 	m_btStateFlags = 0;
@@ -72,9 +75,58 @@ void* KItem::GetRequirement(IN int nReq)
 		具体工作由KNpc的成员函数完成。
 		KItem 对象本身没有成员变量被修改
 ******************************************************************************/
+BOOL KItem::SimulateInstrumentSpiritGain(int nVersion, int nCurGrowth, int nCurSpirit, int nDeltaSpirit, int* pnNewGrowth, int* pnNewSpirit, int* pnAppliedDelta)
+{
+	if (nDeltaSpirit <= 0 || nCurGrowth < 0 || nCurSpirit < 0)
+		return FALSE;
+	int nMaxGrowth = ItemGen.GetInstrumentGrowthMax(nVersion);
+	if (nMaxGrowth <= 0 || nCurGrowth >= nMaxGrowth)
+		return FALSE;
+	int nGrowth = nCurGrowth;
+	int nSpirit = nCurSpirit;
+	int nRemain = nDeltaSpirit;
+	while (nGrowth < nMaxGrowth && nRemain > 0)
+	{
+		const KInstrumentGrowthRule* pRule = ItemGen.GetInstrumentGrowthRule(nVersion, nGrowth);
+		if (!pRule || pRule->nNeedSpirit <= 0)
+			return FALSE;
+		if (nSpirit + nRemain >= pRule->nNeedSpirit)
+		{
+			nRemain -= (pRule->nNeedSpirit - nSpirit);
+			nGrowth++;
+			nSpirit = 0;
+		}
+		else
+		{
+			nSpirit += nRemain;
+			nRemain = 0;
+		}
+	}
+	if (nGrowth >= nMaxGrowth)
+	{
+		nGrowth = nMaxGrowth;
+		nSpirit = 0;
+	}
+	if (pnNewGrowth)
+		*pnNewGrowth = nGrowth;
+	if (pnNewSpirit)
+		*pnNewSpirit = nSpirit;
+	if (pnAppliedDelta)
+		*pnAppliedDelta = nDeltaSpirit - nRemain;
+	return TRUE;
+}
+
 KItemNormalAttrib KItem::GetAppliedAttrib(const KItemNormalAttrib& Attrib, BOOL bMagic) const
 {
 	KItemNormalAttrib Result = Attrib;
+	if (Result.nAttribType > 0 && GetGenre() == item_equip && GetDetailType() == equip_instrument &&
+		Result.nAttribType >= 27 && Result.nAttribType <= 343)
+	{
+		const KInstrumentGrowthRule* pRule =
+			ItemGen.GetInstrumentGrowthRule(m_GeneratorParam.nVersion, GetInstrumentGrowth());
+		if (pRule)
+			Result.nValue[0] = (Result.nValue[0] * pRule->nMagicPercent) / 100;
+	}
 	if (Result.nAttribType > 0 && GetGenre() == item_equip &&
 		ItemGen.UsesClassMagicWeights(m_GeneratorParam.nVersion))
 	{
@@ -134,6 +186,25 @@ void KItem::ApplyMagicAttribToNPC(IN KNpc* pNPC, IN int nMagicActive /* = 0 */) 
 			else
 			{
 				g_NpcAttribModify.ModifyEquipmentAttrib(pNPC, pAttrib);
+			}
+		}
+	}
+	if (GetGenre() == item_equip && GetDetailType() == equip_instrument)
+	{
+		const KInstrumentGrowthRule* pRule =
+			ItemGen.GetInstrumentGrowthRule(m_GeneratorParam.nVersion, GetInstrumentGrowth());
+		if (pRule)
+		{
+			for (int h = 0; h < 3; h++)
+			{
+				if (m_aryHiddenAttrib[h].nAttribType >= 27 && m_aryHiddenAttrib[h].nAttribType <= 343 &&
+					pRule->nHiddenPercent[h] > 0)
+				{
+					KItemNormalAttrib Hidden = m_aryHiddenAttrib[h];
+					Hidden.nValue[0] = (Hidden.nValue[0] * pRule->nHiddenPercent[h]) / 100 +
+						ItemGen.GetUpgradeAttribValue(*this, Hidden.nAttribType);
+					g_NpcAttribModify.ModifyEquipmentAttrib(pNPC, &Hidden);
+				}
 			}
 		}
 	}
@@ -223,6 +294,25 @@ void KItem::RemoveMagicAttribFromNPC(IN KNpc* pNPC, IN int nMagicActive /* = 0 *
 			}
 		}
 	}
+	if (GetGenre() == item_equip && GetDetailType() == equip_instrument)
+	{
+		const KInstrumentGrowthRule* pRule =
+			ItemGen.GetInstrumentGrowthRule(m_GeneratorParam.nVersion, GetInstrumentGrowth());
+		if (pRule)
+		{
+			for (int h = 0; h < 3; h++)
+			{
+				if (m_aryHiddenAttrib[h].nAttribType >= 27 && m_aryHiddenAttrib[h].nAttribType <= 343 &&
+					pRule->nHiddenPercent[h] > 0)
+				{
+					KItemNormalAttrib Hidden = m_aryHiddenAttrib[h];
+					Hidden.nValue[0] = -((Hidden.nValue[0] * pRule->nHiddenPercent[h]) / 100 +
+						ItemGen.GetUpgradeAttribValue(*this, Hidden.nAttribType));
+					g_NpcAttribModify.ModifyEquipmentAttrib(pNPC, &Hidden);
+				}
+			}
+		}
+	}
 	if (GetGenre() == item_equip)
 	{
 		for (int nSlot = 0; nSlot < 4; nSlot++)
@@ -303,6 +393,20 @@ BOOL KItem::SetAttrib_CBR(IN const KBASICPROP_EQUIPMENT* pData)
 		*this = *pData;		// 运算符重载
 		SetAttrib_Base(pData->m_aryPropBasic);
 		SetAttrib_Req(pData->m_aryPropReq);
+		m_nActiveSkillID = pData->m_nActiveSkillID;
+		ZeroMemory(m_aryHiddenAttrib, sizeof(m_aryHiddenAttrib));
+		for (int h = 0; h < 3; h++)
+		{
+			const KEQCP_BASIC& Src = pData->m_aryPropHidden[h];
+			if (Src.nType > 0)
+			{
+				m_aryHiddenAttrib[h].nAttribType = Src.nType;
+				m_aryHiddenAttrib[h].nValue[0] = Src.sRange.nMin == Src.sRange.nMax ?
+					Src.sRange.nMin : ItemGen.GetRandomNumber(Src.sRange.nMin, Src.sRange.nMax);
+			}
+		}
+		if (pData->m_nItemGenre != item_equip || pData->m_nDetailType != equip_instrument)
+			m_dwGrowthSpiritData = 0;
 		bEC = TRUE;
 	}
 	return bEC;
@@ -821,6 +925,9 @@ void KItem::Remove()
 	m_nIndex = 0;
 	m_nStackCount = 1;
 	m_dwUpgradeData = 0;
+	m_dwGrowthSpiritData = 0;
+	m_nActiveSkillID = 0;
+	::memset(m_aryHiddenAttrib, 0, sizeof(m_aryHiddenAttrib));
 	ClearSockets();
 	m_btGenerationFlags = 0;
 	m_btStateFlags = 0;

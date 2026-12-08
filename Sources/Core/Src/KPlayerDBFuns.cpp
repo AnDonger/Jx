@@ -67,6 +67,15 @@ struct PLAYER_MORPH_BUFF_DATA
 };
 static_assert(sizeof(PLAYER_MORPH_BUFF_DATA) == 8, "SPG1 v9 linked morph");
 
+// v13在转生次数后追加特殊/法器技能冷却记录，保留离线冷却进度。
+struct PLAYER_SPECIAL_COOLDOWN_RECORD
+{
+	DWORD SkillId;
+	DWORD CooldownEndLow;
+	DWORD CooldownEndHigh;
+};
+static_assert(sizeof(PLAYER_SPECIAL_COOLDOWN_RECORD) == 12, "SPG1 v13 special cooldown record");
+
 static const DWORD PLAYER_SKILL_EXT_MAGIC = 0x31475053; // SPG1
 
 // Base synchronization precedes skill loading, so restore weight before its packet.
@@ -85,23 +94,35 @@ static BOOL LoadPlayerMaximumWeight(const TRoleData* pRole, int& MaximumWeight, 
 		return FALSE;
 	PLAYER_SKILL_EXT_HEADER Header;
 	memcpy(&Header, (const BYTE*)pRole + dwOffset, sizeof(Header));
-	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || Header.Version < 1 || Header.Version > 12)
+	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || Header.Version < 1 || Header.Version > 13)
 		return FALSE;
 	if (Header.Version < 10)
 		return TRUE;
-	if (Header.SkillCount != pRole->nFightSkillCount || Header.BuffCount > 16 ||
-		dwLength != sizeof(Header) + Header.SkillCount * sizeof(PLAYER_SKILL_EXT_RECORD_V3) +
+	DWORD dwBaseLength = sizeof(Header) + Header.SkillCount * sizeof(PLAYER_SKILL_EXT_RECORD_V3) +
 		Header.BuffCount * sizeof(PLAYER_SKILL_BUFF) + (Header.Version >= 11 ? sizeof(PLAYER_PET_DATA) : 108) +
 		sizeof(PLAYER_MORPH_DATA) + sizeof(PLAYER_INVENTORY_EXPANSION) + sizeof(DWORD) +
-		sizeof(PLAYER_MORPH_BUFF_DATA) + sizeof(int) + (Header.Version >= 12 ? sizeof(int) : 0))
+		sizeof(PLAYER_MORPH_BUFF_DATA) + sizeof(int) + (Header.Version >= 12 ? sizeof(int) : 0);
+	if (Header.SkillCount != pRole->nFightSkillCount || Header.BuffCount > 16 || dwLength < dwBaseLength)
+		return FALSE;
+	if (Header.Version >= 13)
+	{
+		if (dwLength < dwBaseLength + sizeof(DWORD))
+			return FALSE;
+		DWORD dwSpecialCount = 0;
+		memcpy(&dwSpecialCount, (const BYTE*)pRole + dwOffset + dwBaseLength, sizeof(dwSpecialCount));
+		if (dwSpecialCount > MAX_SPECIAL_SKILL_COOLDOWN ||
+			dwLength != dwBaseLength + sizeof(DWORD) + dwSpecialCount * sizeof(PLAYER_SPECIAL_COOLDOWN_RECORD))
+			return FALSE;
+	}
+	else if (dwLength != dwBaseLength)
 		return FALSE;
 	int StoredWeight;
-	memcpy(&StoredWeight, (const BYTE*)pRole + pRole->dwLSkillOffset - sizeof(int) - (Header.Version >= 12 ? sizeof(int) : 0), sizeof(StoredWeight));
+	memcpy(&StoredWeight, (const BYTE*)pRole + dwOffset + dwBaseLength - sizeof(int) - (Header.Version >= 12 ? sizeof(int) : 0), sizeof(StoredWeight));
 	if (StoredWeight < 0)
 		return FALSE;
 	if (Header.Version >= 12)
 	{
-		memcpy(&RebirthCount, (const BYTE*)pRole + pRole->dwLSkillOffset - sizeof(int), sizeof(RebirthCount));
+		memcpy(&RebirthCount, (const BYTE*)pRole + dwOffset + dwBaseLength - sizeof(int), sizeof(RebirthCount));
 		if (RebirthCount < 0 || RebirthCount > 127)
 			return FALSE;
 	}
@@ -117,6 +138,7 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 	DWORD dwLength = pRole->dwLSkillOffset - dwOffset;
 	if (!dwLength)
 	{
+		List.ImportSpecialSkillCooldowns(NULL, 0);
 		Player.m_dwLastCampChangeTime = 0;
 		return TRUE;
 	}
@@ -126,9 +148,7 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 	PLAYER_SKILL_EXT_HEADER Header;
 	memcpy(&Header, pData, sizeof(Header));
 	DWORD dwRecordSize = Header.Version >= 3 ? sizeof(PLAYER_SKILL_EXT_RECORD_V3) : sizeof(PLAYER_SKILL_EXT_RECORD);
-	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || (Header.Version < 1 || Header.Version > 12) ||
-		Header.SkillCount != pRole->nFightSkillCount || Header.SkillCount >= MAX_NPCSKILL || Header.BuffCount > 16 ||
-		dwLength != sizeof(Header) + Header.SkillCount * dwRecordSize +
+	DWORD dwBaseLength = sizeof(Header) + Header.SkillCount * dwRecordSize +
 		Header.BuffCount * sizeof(PLAYER_SKILL_BUFF) +
 		(Header.Version >= 2 ? (Header.Version >= 11 ? sizeof(PLAYER_PET_DATA) : (Header.Version >= 8 ? 108 : (Header.Version >= 7 ? 68 : 48))) : 0) +
 		(Header.Version >= 4 ? sizeof(PLAYER_MORPH_DATA) : 0) +
@@ -136,7 +156,22 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 		(Header.Version >= 6 ? sizeof(DWORD) : 0) +
 		(Header.Version >= 9 ? sizeof(PLAYER_MORPH_BUFF_DATA) : 0) +
 		(Header.Version >= 10 ? sizeof(int) : 0) +
-		(Header.Version >= 12 ? sizeof(int) : 0))
+		(Header.Version >= 12 ? sizeof(int) : 0);
+	if (Header.Magic != PLAYER_SKILL_EXT_MAGIC || (Header.Version < 1 || Header.Version > 13) ||
+		Header.SkillCount != pRole->nFightSkillCount || Header.SkillCount >= MAX_NPCSKILL || Header.BuffCount > 16 ||
+		dwLength < dwBaseLength)
+		return FALSE;
+	DWORD dwSpecialCount = 0;
+	if (Header.Version >= 13)
+	{
+		if (dwLength < dwBaseLength + sizeof(DWORD))
+			return FALSE;
+		memcpy(&dwSpecialCount, (const BYTE*)pRole + dwOffset + dwBaseLength, sizeof(dwSpecialCount));
+		if (dwSpecialCount > MAX_SPECIAL_SKILL_COOLDOWN ||
+			dwLength != dwBaseLength + sizeof(DWORD) + dwSpecialCount * sizeof(PLAYER_SPECIAL_COOLDOWN_RECORD))
+			return FALSE;
+	}
+	else if (dwLength != dwBaseLength)
 		return FALSE;
 	BOOL Seen[MAX_NPCSKILL];
 	PLAYER_SKILL_EXT_RECORD Records[MAX_NPCSKILL];
@@ -337,6 +372,33 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 		memcpy(&RebirthCount, pData, sizeof(RebirthCount));
 		if (RebirthCount < 0 || RebirthCount > 127 || RebirthCount != Player.m_nRebirthCount)
 			return FALSE;
+		pData += sizeof(RebirthCount);
+	}
+	SPECIAL_SKILL_COOLDOWN SpecialCooldowns[MAX_SPECIAL_SKILL_COOLDOWN] = {};
+	int nSpecialCooldownCount = 0;
+	if (Header.Version >= 13)
+	{
+		pData += sizeof(DWORD);
+		ULONGLONG ullNow = KSkillList::GetPlayerSkillCooldownClock();
+		for (DWORD i = 0; i < dwSpecialCount; i++)
+		{
+			PLAYER_SPECIAL_COOLDOWN_RECORD Record;
+			memcpy(&Record, pData, sizeof(Record));
+			pData += sizeof(Record);
+			if (Record.SkillId == 0 || Record.SkillId >= MAX_SKILL)
+				return FALSE;
+			for (int j = 0; j < nSpecialCooldownCount; j++)
+			{
+				if (SpecialCooldowns[j].SkillId == Record.SkillId)
+					return FALSE;
+			}
+			ULONGLONG ullEnd = ((ULONGLONG)Record.CooldownEndHigh << 32) | Record.CooldownEndLow;
+			if (ullEnd > ullNow && ullEnd - ullNow > MAXDWORD)
+				return FALSE;
+			SpecialCooldowns[nSpecialCooldownCount].SkillId = Record.SkillId;
+			SpecialCooldowns[nSpecialCooldownCount].EndTimeMs = ullEnd;
+			nSpecialCooldownCount++;
+		}
 	}
 	DWORD PreviousCastTimes[MAX_NPCSKILL];
 	for (int i = 0; i < MAX_NPCSKILL; i++)
@@ -374,6 +436,7 @@ static BOOL LoadPlayerSkillExtension(const TRoleData* pRole, KSkillList& List, K
 		if (Buffs[i].EndTime > dwNow)
 			List.m_SkillBuffs[i] = Buffs[i];
 	}
+	List.ImportSpecialSkillCooldowns(SpecialCooldowns, nSpecialCooldownCount);
 	return TRUE;
 }
 
@@ -386,9 +449,12 @@ static int SavePlayerSkillExtension(KNpc& Owner, KSkillList& List, const PLAYER_
 		if (List.m_SkillBuffs[i].BuffId && List.m_SkillBuffs[i].EndTime > dwNow)
 			dwBuffCount++;
 	}
-	PLAYER_SKILL_EXT_HEADER Header = {PLAYER_SKILL_EXT_MAGIC, 12, List.GetCount(), dwBuffCount};
+	SPECIAL_SKILL_COOLDOWN SpecialCooldowns[MAX_SPECIAL_SKILL_COOLDOWN];
+	DWORD dwSpecialCount = (DWORD)List.ExportSpecialSkillCooldowns(SpecialCooldowns, MAX_SPECIAL_SKILL_COOLDOWN);
+	PLAYER_SKILL_EXT_HEADER Header = {PLAYER_SKILL_EXT_MAGIC, 13, (DWORD)List.GetPersistentCount(), dwBuffCount};
 	DWORD dwSize = sizeof(Header) + Header.SkillCount * sizeof(PLAYER_SKILL_EXT_RECORD_V3) +
-		dwBuffCount * sizeof(PLAYER_SKILL_BUFF) + sizeof(Pet) + sizeof(PLAYER_MORPH_DATA) + sizeof(Expansion) + sizeof(LastCampChangeTime) + sizeof(PLAYER_MORPH_BUFF_DATA) + sizeof(MaximumWeight) + sizeof(RebirthCount);
+		dwBuffCount * sizeof(PLAYER_SKILL_BUFF) + sizeof(Pet) + sizeof(PLAYER_MORPH_DATA) + sizeof(Expansion) + sizeof(LastCampChangeTime) + sizeof(PLAYER_MORPH_BUFF_DATA) + sizeof(MaximumWeight) + sizeof(RebirthCount) +
+		sizeof(dwSpecialCount) + dwSpecialCount * sizeof(PLAYER_SPECIAL_COOLDOWN_RECORD);
 	if (dwSize > dwCapacity || MaximumWeight < 0 || RebirthCount < 0 || RebirthCount > 127)
 		return -1;
 	memcpy(pData, &Header, sizeof(Header));
@@ -396,7 +462,7 @@ static int SavePlayerSkillExtension(KNpc& Owner, KSkillList& List, const PLAYER_
 	for (int i = 1; i < MAX_NPCSKILL; i++)
 	{
 		const NPCSKILL& Skill = List.m_Skills[i];
-		if (!Skill.SkillId)
+		if (!Skill.SkillId || Skill.SkillCategory != 0)
 			continue;
 		ULONGLONG ullEndTime = List.GetPlayerSkillCooldownEndTime(Skill.SkillId);
 		PLAYER_SKILL_EXT_RECORD_V3 Record = {{(DWORD)Skill.SkillId, Skill.SkillStatus, Skill.TotalExp},
@@ -442,6 +508,19 @@ static int SavePlayerSkillExtension(KNpc& Owner, KSkillList& List, const PLAYER_
 	memcpy(pData, &MaximumWeight, sizeof(MaximumWeight));
 	pData += sizeof(MaximumWeight);
 	memcpy(pData, &RebirthCount, sizeof(RebirthCount));
+	pData += sizeof(RebirthCount);
+	memcpy(pData, &dwSpecialCount, sizeof(dwSpecialCount));
+	pData += sizeof(dwSpecialCount);
+	for (DWORD i = 0; i < dwSpecialCount; i++)
+	{
+		PLAYER_SPECIAL_COOLDOWN_RECORD Record = {
+			SpecialCooldowns[i].SkillId,
+			(DWORD)SpecialCooldowns[i].EndTimeMs,
+			(DWORD)(SpecialCooldowns[i].EndTimeMs >> 32)
+		};
+		memcpy(pData, &Record, sizeof(Record));
+		pData += sizeof(Record);
+	}
 	return dwSize;
 }
 
@@ -560,12 +639,14 @@ static int SavePlayerTaskExtension(KPlayerTask& Task, BYTE *pData, DWORD dwCapac
 
 static BOOL GetPlayerItemCounts(const TRoleData* pRoleData, const BYTE** ppCounts,
 	const PLAYER_ITEM_STATE** ppStates, const DWORD** ppValidityTimes,
-	const KItemSocket** ppSockets)
+	const KItemSocket** ppSockets, const DWORD** ppGrowthSpirits = NULL)
 {
 	*ppCounts = NULL;
 	*ppStates = NULL;
 	*ppValidityTimes = NULL;
 	*ppSockets = NULL;
+	if (ppGrowthSpirits)
+		*ppGrowthSpirits = NULL;
 	if (pRoleData->nItemCount < 0 || pRoleData->nItemCount >= MAX_PLAYER_ITEM ||
 		pRoleData->dwItemOffset < 0 || pRoleData->dwFriendOffset < 0)
 		return FALSE;
@@ -582,13 +663,16 @@ static BOOL GetPlayerItemCounts(const TRoleData* pRoleData, const BYTE** ppCount
 	PLAYER_ITEM_COUNT_HEADER Header;
 	memcpy(&Header, (const BYTE*)pRoleData + nEnd, sizeof(Header));
 	if (Header.Magic != PLAYER_ITEM_COUNT_MAGIC ||
-		Header.ItemCount != (DWORD)pRoleData->nItemCount || (Header.Version != 1 && Header.Version != 2 && Header.Version != 3 && Header.Version != 4))
+		Header.ItemCount != (DWORD)pRoleData->nItemCount ||
+		(Header.Version < 1 || Header.Version > 5))
 		return FALSE;
 	DWORD nStride = Header.Version == 1 ? 1 : sizeof(PLAYER_ITEM_STATE);
 	if (Header.Version >= 3)
 		nStride += sizeof(DWORD);
-	if (Header.Version == 4)
+	if (Header.Version >= 4)
 		nStride += 4 * sizeof(KItemSocket);
+	if (Header.Version >= 5)
+		nStride += sizeof(DWORD);
 	if (nExtra != sizeof(Header) + Header.ItemCount * nStride)
 		return FALSE;
 	const BYTE* pData = (const BYTE*)pRoleData + nEnd + sizeof(Header);
@@ -611,9 +695,22 @@ static BOOL GetPlayerItemCounts(const TRoleData* pRoleData, const BYTE** ppCount
 		*ppStates = pStates;
 		if (Header.Version >= 3)
 			*ppValidityTimes = (const DWORD*)(pData + Header.ItemCount * sizeof(PLAYER_ITEM_STATE));
-		if (Header.Version == 4)
+		if (Header.Version >= 4)
 			*ppSockets = (const KItemSocket*)(pData + Header.ItemCount *
 				(sizeof(PLAYER_ITEM_STATE) + sizeof(DWORD)));
+		if (Header.Version >= 5)
+		{
+			const DWORD* pGrowthSpirits = (const DWORD*)(pData + Header.ItemCount *
+				(sizeof(PLAYER_ITEM_STATE) + sizeof(DWORD) + 4 * sizeof(KItemSocket)));
+			for (int i = 0; i < pRoleData->nItemCount; i++)
+			{
+				DWORD dwVal = pGrowthSpirits[i];
+				if ((dwVal >> 24) != 0 || ((dwVal >> 16) & 0xFFu) > 100u)
+					return FALSE;
+			}
+			if (ppGrowthSpirits)
+				*ppGrowthSpirits = pGrowthSpirits;
+		}
 	}
 	return TRUE;
 }
@@ -781,6 +878,7 @@ int KPlayer::LoadDBPlayerInfo(BYTE *pPlayerInfo, int &nStep, unsigned int &nPara
 			if (PlayerNpc.m_CurrentStamina > PlayerNpc.m_CurrentStaminaMax)
 				PlayerNpc.m_CurrentStamina = PlayerNpc.m_CurrentStaminaMax;
 			m_bFinishLoading = TRUE;
+			PlayerNpc.m_SkillList.RefreshInstrumentActiveSkill(FALSE);
 			nRetValue = SendSyncData(nStep, nParam);
 			nStep++;
 			nParam = 0;
@@ -1052,7 +1150,8 @@ int	KPlayer::LoadPlayerItemList(BYTE * pRoleBuffer , BYTE* &pItemBuffer, unsigne
 	const PLAYER_ITEM_STATE* pStates = NULL;
 	const DWORD* pValidityTimes = NULL;
 	const KItemSocket* pSockets = NULL;
-	if (!GetPlayerItemCounts((const TRoleData*)pRoleBuffer, &pCounts, &pStates, &pValidityTimes, &pSockets))
+	const DWORD* pGrowthSpirits = NULL;
+	if (!GetPlayerItemCounts((const TRoleData*)pRoleBuffer, &pCounts, &pStates, &pValidityTimes, &pSockets, &pGrowthSpirits))
 	{
 		g_DebugLog("[Item] Invalid saved item count block: role=%s", m_PlayerName);
 		return -1;
@@ -1227,6 +1326,16 @@ int	KPlayer::LoadPlayerItemList(BYTE * pRoleBuffer , BYTE* &pItemBuffer, unsigne
 					return -1;
 				}
 			}
+		}
+		if (pGrowthSpirits && pGrowthSpirits[i])
+		{
+			if (nItemClass != item_equip || NewItem.GetDetailType() != equip_instrument)
+			{
+				g_DebugLog("[Item] Invalid saved growth owner: role=%s, item=%d, class=%d, detail=%d",
+					m_PlayerName, i, nItemClass, NewItem.GetDetailType());
+				return -1;
+			}
+			NewItem.SetGrowthSpiritData(pGrowthSpirits[i]);
 		}
 		// 老存档没有有效期起点，由正常模板生成补一次；新版不能重登续期。
 		if (pValidityTimes && pValidityTimes[i])
@@ -1597,6 +1706,9 @@ int	KPlayer::SavePlayerItemList(BYTE * pRoleBuffer)
 	KItemSocket Sockets[MAX_PLAYER_ITEM][4];
 	ZeroMemory(Sockets, sizeof(Sockets));
 	BOOL bHasSockets = FALSE;
+	DWORD GrowthSpirits[MAX_PLAYER_ITEM];
+	ZeroMemory(GrowthSpirits, sizeof(GrowthSpirits));
+	BOOL bHasGrowthSpirit = FALSE;
 
 	int	nItemCount = 0;
 	char szSection[100];
@@ -1652,6 +1764,9 @@ int	KPlayer::SavePlayerItemList(BYTE * pRoleBuffer)
 					bHasSockets = TRUE;
 			}
 		}
+		GrowthSpirits[nItemCount] = Item[nItemIndex].GetGrowthSpiritData();
+		if (GrowthSpirits[nItemCount])
+			bHasGrowthSpirit = TRUE;
 		Counts[nItemCount] = (BYTE)Item[nItemIndex].GetStackCount();
 		States[nItemCount].Count = Counts[nItemCount];
 		States[nItemCount].UpgradeData = Item[nItemIndex].m_dwUpgradeData;
@@ -1676,20 +1791,21 @@ int	KPlayer::SavePlayerItemList(BYTE * pRoleBuffer)
 		if (Counts[i] > 1)
 			bHasStack = TRUE;
 	}
-	if (bHasStack || bHasState || bHasValidity || bHasSockets)
+	if (bHasStack || bHasState || bHasValidity || bHasSockets || bHasGrowthSpirit)
 	{
-		DWORD dwStateSize = (bHasState || bHasValidity || bHasSockets) ? nItemCount * sizeof(PLAYER_ITEM_STATE) : nItemCount;
-		DWORD dwValiditySize = (bHasValidity || bHasSockets) ? nItemCount * sizeof(DWORD) : 0;
-		DWORD dwSocketSize = bHasSockets ? nItemCount * 4 * sizeof(KItemSocket) : 0;
-		if (pEnd - pRoleBuffer + sizeof(PLAYER_ITEM_COUNT_HEADER) + dwStateSize + dwValiditySize + dwSocketSize >= sizeof(m_SaveBuffer))
+		DWORD dwStateSize = (bHasState || bHasValidity || bHasSockets || bHasGrowthSpirit) ? nItemCount * sizeof(PLAYER_ITEM_STATE) : nItemCount;
+		DWORD dwValiditySize = (bHasValidity || bHasSockets || bHasGrowthSpirit) ? nItemCount * sizeof(DWORD) : 0;
+		DWORD dwSocketSize = (bHasSockets || bHasGrowthSpirit) ? nItemCount * 4 * sizeof(KItemSocket) : 0;
+		DWORD dwGrowthSize = bHasGrowthSpirit ? nItemCount * sizeof(DWORD) : 0;
+		if (pEnd - pRoleBuffer + sizeof(PLAYER_ITEM_COUNT_HEADER) + dwStateSize + dwValiditySize + dwSocketSize + dwGrowthSize >= sizeof(m_SaveBuffer))
 			return -1;
 		PLAYER_ITEM_COUNT_HEADER Header;
 		Header.Magic = PLAYER_ITEM_COUNT_MAGIC;
-		Header.Version = bHasSockets ? 4 : (bHasValidity ? 3 : (bHasState ? 2 : 1));
+		Header.Version = bHasGrowthSpirit ? 5 : (bHasSockets ? 4 : (bHasValidity ? 3 : (bHasState ? 2 : 1)));
 		Header.ItemCount = nItemCount;
 		memcpy(pEnd, &Header, sizeof(Header));
 		pEnd += sizeof(Header);
-		memcpy(pEnd, (bHasState || bHasValidity || bHasSockets) ? (const void*)States : (const void*)Counts, dwStateSize);
+		memcpy(pEnd, (bHasState || bHasValidity || bHasSockets || bHasGrowthSpirit) ? (const void*)States : (const void*)Counts, dwStateSize);
 		pEnd += dwStateSize;
 		if (dwValiditySize)
 		{
@@ -1700,6 +1816,11 @@ int	KPlayer::SavePlayerItemList(BYTE * pRoleBuffer)
 		{
 			memcpy(pEnd, Sockets, dwSocketSize);
 			pEnd += dwSocketSize;
+		}
+		if (dwGrowthSize)
+		{
+			memcpy(pEnd, GrowthSpirits, dwGrowthSize);
+			pEnd += dwGrowthSize;
 		}
 	}
 	pRoleData->dwFriendOffset = pEnd - pRoleBuffer;
@@ -1714,7 +1835,7 @@ int KPlayer::SavePlayerFightSkillList(BYTE* pRoleBuffer)
 	TRoleData* pRoleData = (TRoleData*)pRoleBuffer;
 	KSkillList& List = Npc[m_nIndex].m_SkillList;
 	DWORD dwOffset = pRoleData->dwFSkillOffset;
-	DWORD dwStandardSize = List.GetCount() * sizeof(TDBSkillData);
+	DWORD dwStandardSize = List.GetPersistentCount() * sizeof(TDBSkillData);
 	if (dwOffset > sizeof(m_SaveBuffer) || dwStandardSize > sizeof(m_SaveBuffer) - dwOffset)
 		return -1;
 	int nCount = List.UpdateDBSkillList(pRoleBuffer + dwOffset);
@@ -1836,11 +1957,14 @@ int	KPlayer::SavePlayerTaskList(BYTE * pRoleBuffer)
 	// 任务日志不能挤占随后物品记录的空间，提前计算完整存档上限。
 	int nItems = 0;
 	BOOL bHasSockets = FALSE;
+	BOOL bHasGrowthSpirit = FALSE;
 	for (PlayerItem *pItem = m_ItemList.GetFirstItem(); pItem; pItem = m_ItemList.GetNextItem())
 	{
 		nItems++;
 		if (Item[pItem->nIdx].GetGenre() != item_equip)
 			continue;
+		if (Item[pItem->nIdx].GetGrowthSpiritData())
+			bHasGrowthSpirit = TRUE;
 		for (int nSlot = 0; nSlot < 4; nSlot++)
 		{
 			const KItemSocket* pSocket = Item[pItem->nIdx].GetSocket(nSlot);
@@ -1848,8 +1972,9 @@ int	KPlayer::SavePlayerTaskList(BYTE * pRoleBuffer)
 				bHasSockets = TRUE;
 		}
 	}
-	DWORD dwSocketSize = bHasSockets ? nItems * 4 * sizeof(KItemSocket) : 0;
-	if (dwOffset + nItems * (sizeof(TDBItemData) + sizeof(PLAYER_ITEM_STATE) + sizeof(DWORD)) + dwSocketSize + sizeof(PLAYER_ITEM_COUNT_HEADER) >= sizeof(m_SaveBuffer) - 32)
+	DWORD dwSocketSize = (bHasSockets || bHasGrowthSpirit) ? nItems * 4 * sizeof(KItemSocket) : 0;
+	DWORD dwGrowthSize = bHasGrowthSpirit ? nItems * sizeof(DWORD) : 0;
+	if (dwOffset + nItems * (sizeof(TDBItemData) + sizeof(PLAYER_ITEM_STATE) + sizeof(DWORD)) + dwSocketSize + dwGrowthSize + sizeof(PLAYER_ITEM_COUNT_HEADER) >= sizeof(m_SaveBuffer) - 32)
 		return -1;
 	pRoleData->dwItemOffset = dwOffset;
 	return 1;

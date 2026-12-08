@@ -266,6 +266,8 @@ struct KNpcScriptExchange
 	int InnateSkill;
 	int TargetLevel;
 	int SkillUpgrade;
+	DWORD InstrumentSpiritItemID;
+	int InstrumentSpiritDelta;
 	std::vector<int> SkillsToActivate;
 };
 
@@ -343,6 +345,8 @@ KNpcScriptTransaction::KNpcScriptTransaction(int nPlayer)
 	pState->InnateSkill = 0;
 	pState->TargetLevel = 0;
 	pState->SkillUpgrade = 0;
+	pState->InstrumentSpiritItemID = 0;
+	pState->InstrumentSpiritDelta = 0;
 	pState->Failed = FALSE;
 	pState->HasTeleport = FALSE;
 	pState->TeleportConsumeItem = TRUE;
@@ -464,6 +468,21 @@ KNpcScriptTransaction::~KNpcScriptTransaction()
 		!Npc[Role.m_nIndex].PolyMorph(pState->MorphType, pState->MorphCanCast, 0, -1, pState->MorphSeconds,
 			pState->MorphBuffTemplate, pState->MorphItemEndTime))
 		pState->Failed = TRUE;
+	if (!pState->Failed && pState->InstrumentSpiritDelta > 0)
+	{
+		int nEquip = Role.m_ItemList.GetEquipment(itempart_instrument);
+		if (!Role.m_bFinishLoading || Role.m_bExchangeServer ||
+			nEquip <= 0 || nEquip >= MAX_ITEM ||
+			Item[nEquip].GetID() != pState->InstrumentSpiritItemID ||
+			Item[nEquip].GetGenre() != item_equip ||
+			Item[nEquip].GetDetailType() != equip_instrument ||
+			!KItem::SimulateInstrumentSpiritGain(
+				Item[nEquip].GetGeneratorParam()->nVersion,
+				Item[nEquip].GetInstrumentGrowth(),
+				Item[nEquip].GetInstrumentSpirit(),
+				pState->InstrumentSpiritDelta, NULL, NULL))
+			pState->Failed = TRUE;
+	}
 	if (pState->Failed)
 	{
 		Role.m_Pet = pState->Pet;
@@ -680,6 +699,8 @@ KNpcScriptTransaction::~KNpcScriptTransaction()
 			Role.SyncMaximumWeight();
 			Role.m_ulLastSaveTime = 0;
 		}
+		if (pState->InstrumentSpiritDelta > 0)
+			Role.m_ItemList.AddEquippedInstrumentSpirit(pState->InstrumentSpiritDelta);
 		for (size_t i = 0; i < pState->Notices.size(); i++)
 		{
 			KNpcScriptNotice& Notice = pState->Notices[i];
@@ -1825,10 +1846,11 @@ static BOOL ReadNormalItemFilter(Lua_State* L, int nTable, KNormalItemFilter& Fi
     return TRUE;
 }
 
-static BOOL MatchNormalItem(PlayerItem *pItem, int nGenre, int nDetail, int nParticular, int nLevel,
+static BOOL MatchNormalItemPlace(PlayerItem *pItem, BOOL bRequireEquipped, int nGenre, int nDetail, int nParticular, int nLevel,
     const KNormalItemFilter* pFilter = NULL)
 {
-    if (!pItem || !IsBagItemPlace(pItem->nPlace) || pItem->nIdx <= 0 || pItem->nIdx >= MAX_ITEM)
+    BOOL bPlaceOk = bRequireEquipped ? (pItem && pItem->nPlace == pos_equip) : (pItem && IsBagItemPlace(pItem->nPlace));
+    if (!bPlaceOk || pItem->nIdx <= 0 || pItem->nIdx >= MAX_ITEM)
         return FALSE;
     KItem& Data = Item[pItem->nIdx];
     if (Data.GetGenre() != nGenre || Data.GetDetailType() != nDetail ||
@@ -1847,16 +1869,28 @@ static BOOL MatchNormalItem(PlayerItem *pItem, int nGenre, int nDetail, int nPar
     return TRUE;
 }
 
-static int CountNormalItems(KItemList& List, int nGenre, int nDetail, int nParticular, int nLevel,
+static BOOL MatchNormalItem(PlayerItem *pItem, int nGenre, int nDetail, int nParticular, int nLevel,
+    const KNormalItemFilter* pFilter = NULL)
+{
+    return MatchNormalItemPlace(pItem, FALSE, nGenre, nDetail, nParticular, nLevel, pFilter);
+}
+
+static int CountNormalItemsInPlace(KItemList& List, BOOL bRequireEquipped, int nGenre, int nDetail, int nParticular, int nLevel,
     const KNormalItemFilter* pFilter = NULL)
 {
     int nCount = 0;
     for (PlayerItem *pItem = List.GetFirstItem(); pItem; pItem = List.GetNextItem())
     {
-        if (MatchNormalItem(pItem, nGenre, nDetail, nParticular, nLevel, pFilter))
+        if (MatchNormalItemPlace(pItem, bRequireEquipped, nGenre, nDetail, nParticular, nLevel, pFilter))
             nCount += Item[pItem->nIdx].GetStackCount();
     }
     return nCount;
+}
+
+static int CountNormalItems(KItemList& List, int nGenre, int nDetail, int nParticular, int nLevel,
+    const KNormalItemFilter* pFilter = NULL)
+{
+    return CountNormalItemsInPlace(List, FALSE, nGenre, nDetail, nParticular, nLevel, pFilter);
 }
 
 #ifdef _SERVER
@@ -2327,6 +2361,119 @@ int LuaHaveNormalItem(Lua_State *L)
 	Lua_PushNumber(L, nCount);
 	return 1;
 }
+
+int LuaHaveEquippedItem(Lua_State *L)
+{
+	int nParamNum = Lua_GetTopIndex(L);
+	int nPlayerIndex = GetPlayerIndex(L);
+	int Args[4] = {0};
+	KNormalItemFilter Filter;
+	if ((nParamNum != 4 && nParamNum != 5) ||
+		!ReadScriptInteger(L, 1, 0, 2147483647, &Args[0]) ||
+		!ReadScriptInteger(L, 2, 0, 2147483647, &Args[1]) ||
+		!ReadScriptInteger(L, 3, 0, 2147483647, &Args[2]) ||
+		!ReadScriptInteger(L, 4, 0, 2147483647, &Args[3]) ||
+		(nParamNum == 5 && !ReadNormalItemFilter(L, 5, Filter)))
+	{
+		lua_error(L, "HaveEquippedItem requires four non-negative integer identity arguments and an optional valid filter");
+		return 0;
+	}
+	int nCount = 0;
+	if (nPlayerIndex > 0 && nPlayerIndex < MAX_PLAYER)
+	{
+		nCount = CountNormalItemsInPlace(Player[nPlayerIndex].m_ItemList, TRUE,
+			Args[0], Args[1], Args[2], Args[3], &Filter);
+	}
+	Lua_PushNumber(L, nCount);
+	return 1;
+}
+
+#ifdef _SERVER
+int LuaGetEquippedItemInfo(Lua_State *L)
+{
+	int nParamNum = Lua_GetTopIndex(L);
+	int nPlayerIndex = GetScriptPlayer(L);
+	int nSlot = 0;
+	if (nParamNum != 1 || !ReadScriptInteger(L, 1, 0, 2147483647, &nSlot))
+	{
+		lua_error(L, "GetEquippedItemInfo requires one non-negative integer slot argument");
+		return 0;
+	}
+	int nPart = KItemList::ClientEquipmentSlotToPart(nSlot);
+	int nItem = (nPlayerIndex > 0 && nPlayerIndex < MAX_PLAYER && nPart >= 0 && nPart < itempart_num) ?
+		Player[nPlayerIndex].m_ItemList.GetEquipment(nPart) : 0;
+	if (nItem <= 0 || nItem >= MAX_ITEM)
+	{
+		Lua_PushNil(L);
+		return 1;
+	}
+	const KItem& Equip = Item[nItem];
+	int nGrowth = 0, nSpirit = 0, nMaxSpirit = 0, nSkillID = 0, nSkillLevel = 0;
+	if (Equip.GetGenre() == item_equip && Equip.GetDetailType() == equip_instrument)
+	{
+		nGrowth = Equip.GetInstrumentGrowth();
+		nSpirit = Equip.GetInstrumentSpirit();
+		nSkillID = Equip.GetActiveSkillID();
+		const KInstrumentGrowthRule* pRule =
+			ItemGen.GetInstrumentGrowthRule(Equip.m_GeneratorParam.nVersion, nGrowth);
+		if (pRule)
+		{
+			nMaxSpirit = pRule->nNeedSpirit;
+			nSkillLevel = pRule->nSkillLevel;
+		}
+	}
+	lua_newtable(L);
+	int nTable = Lua_GetTopIndex(L);
+	SetScriptItemInteger(L, nTable, "Genre", Equip.GetGenre());
+	SetScriptItemInteger(L, nTable, "Detail", Equip.GetDetailType());
+	SetScriptItemInteger(L, nTable, "Particular", Equip.GetParticular());
+	SetScriptItemInteger(L, nTable, "Level", Equip.GetLevel());
+	SetScriptItemInteger(L, nTable, "Series", Equip.GetSeries());
+	SetScriptItemInteger(L, nTable, "Version", Equip.m_GeneratorParam.nVersion);
+	SetScriptItemInteger(L, nTable, "Bound", Equip.IsBound() ? 1 : 0);
+	SetScriptItemInteger(L, nTable, "BindingMode", Equip.GetBindingMode());
+	SetScriptItemInteger(L, nTable, "UpgradeData", Equip.GetUpgradeData());
+	SetScriptItemInteger(L, nTable, "GrowthPercent", nGrowth);
+	SetScriptItemInteger(L, nTable, "SpiritValue", nSpirit);
+	SetScriptItemInteger(L, nTable, "MaxSpirit", nMaxSpirit);
+	SetScriptItemInteger(L, nTable, "ActiveSkillID", nSkillID);
+	SetScriptItemInteger(L, nTable, "ActiveSkillLevel", nSkillLevel);
+	return 1;
+}
+
+int LuaAddEquippedInstrumentSpirit(Lua_State *L)
+{
+	int nArguments = Lua_GetTopIndex(L);
+	int nPlayer = GetScriptPlayer(L);
+	KNpcScriptExchange* pState = nPlayer > 0 ? g_NpcScriptExchange[nPlayer] : NULL;
+	int nDelta = 0;
+	if (!pState || pState->Failed || pState->InstrumentSpiritDelta != 0 ||
+		nArguments != 1 || !ReadScriptInteger(L, 1, 1, 1000, &nDelta))
+	{
+		RejectNpcScriptItem(L, nPlayer);
+		Lua_PushNumber(L, 0);
+		return 1;
+	}
+	int nItem = Player[nPlayer].m_ItemList.GetEquipment(itempart_instrument);
+	if (nItem <= 0 || nItem >= MAX_ITEM ||
+		Item[nItem].GetGenre() != item_equip ||
+		Item[nItem].GetDetailType() != equip_instrument ||
+		!KItem::SimulateInstrumentSpiritGain(
+			Item[nItem].GetGeneratorParam()->nVersion,
+			Item[nItem].GetInstrumentGrowth(),
+			Item[nItem].GetInstrumentSpirit(),
+			nDelta, NULL, NULL))
+	{
+		RejectNpcScriptItem(L, nPlayer);
+		Lua_PushNumber(L, 0);
+		return 1;
+	}
+	pState->InstrumentSpiritItemID = Item[nItem].GetID();
+	pState->InstrumentSpiritDelta = nDelta;
+	Lua_PushNumber(L, 1);
+	return 1;
+}
+#endif
 
 #ifdef _SERVER
 static BOOL ReadReforgeInteger(Lua_State* L, int nTable, const char* pszKey, int* pnValue)
@@ -8538,7 +8685,10 @@ TLua_Funcs GameScriptFuns[] =
 	{"TaskNote", LuaTaskNote},
 	{"MsgBox", LuaMsgBox},
 	{"HaveNormalItem", LuaHaveNormalItem},
+	{"HaveEquippedItem", LuaHaveEquippedItem},
 #ifdef _SERVER
+	{"GetEquippedItemInfo", LuaGetEquippedItemInfo},
+	{"AddEquippedInstrumentSpirit", LuaAddEquippedInstrumentSpirit},
 	{"EnchaseItem", LuaEnchaseItem},
 	{"OpenNewCompound", LuaOpenNewCompound},
 	{"ReadTabFile", LuaReadTabFile},
