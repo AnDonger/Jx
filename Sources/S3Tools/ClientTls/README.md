@@ -47,6 +47,7 @@ Heaven 在启动时从 EXE 目录的 `../../Resources/ServerConfig/ClientTls` �
 | 2026-11-19 | 32,145,408 | `B01F10674D4D5A9F6743864009804FFB8CC5D4964EB9D94D32E35C209153A19A` |
 | 2026-11-26 | 31,940,608 | `4DC8AB0909F1AD13F92AFBB8D6E88598DAFFCAA67A26B96AEA9D84006EF1F30F` |
 | 2026-12-03 | 32,006,144 | `A0B0D6A1775BD2765AA2885A0CDFA13F790FD510F00E2E37E50D57330E0777B5` |
+| 2026-12-14 | 32,034,816 | `727830AC521063D5E016835BB46432C4794E323BD91AB52D884E80A5A16C9262` |
 
 上述构建均为 x86，固定映像基址 `0x400000`，未启用 ASLR。未知构建或已修改构建拒绝处理，不按版本文件名或统一地址增量推测布局。
 
@@ -93,3 +94,5 @@ Heaven 在启动时从 EXE 目录的 `../../Resources/ServerConfig/ClientTls` �
 回退时先退出测试客户端并确认账号离线，再从 `Test/Client20261030/BeforeDeployment` 对应备份恢复客户端和 Heaven.dll，重新启动原服务。固定证书文件可以保留；旧程序不会读取它们。不要为回退修改 Windows 根证书库。
 
 2026-11-26 profile and deployment: `DevDoc/2026-11-26-新版客户端接入适配.md`. Build with `-OutputRoot F:\mxd\Jx\Test\Client20261126\Tools`; use `Test/Client20261126/Game.unpacked.original.exe` as the exact input. This input already includes the seven-cache reboot fix. The deployed client passed user testing and actual TLS transport verification; no machine reboot was performed in this task.
+
+2026-12-14 profile and deployment: `DevDoc/2026-12-14-新版客户端接入适配.md`. Build with `-OutputRoot F:\mxd\Jx\Test\Client20261214\Tools`; use `Test/Client20261214/Game.unpacked.original.exe` as the exact input (`0x008DB210` / `0x0067A8B8` / `0x0069F500` / `getpeername` IAT `0x022800E8`). Deployed SHA256: `2C8C7AFE364D340109D3341FAEEF4A18ABD4CC0F46C9EF5224463C324B3AD4F1`.
