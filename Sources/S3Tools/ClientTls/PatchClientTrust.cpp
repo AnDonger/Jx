@@ -13,7 +13,7 @@
 typedef std::vector< unsigned char > BYTES;
 
 // Each layout belongs only to its complete SHA256-checked original client.
-// Addresses, calling conventions and cert_store +0x14 were checked in GUI IDA.
+// Addresses, calling conventions, displaced 5-byte entry prologues and cert_store +0x14 were checked in GUI IDA.
 struct CLIENT_BUILD
 {
 	const char *pSha256;
@@ -25,6 +25,7 @@ struct CLIENT_BUILD
 	DWORD tlsConnect;
 	DWORD loginConnectCall;
 	DWORD peerNameImport;
+	unsigned char sslContextNewPrologue[5];
 };
 
 static const CLIENT_BUILD CLIENT_BUILDS[] =
@@ -32,42 +33,56 @@ static const CLIENT_BUILD CLIENT_BUILDS[] =
 	{
 		"2F795666BC02B4948B6B7416855272FF703C543CE404523AD44E4727912975BF",
 		0x008D9B60, 0x008D92F0, 0x00977960, 0x00974B50,
-		0x009777F0, 0x0069E730, 0x00679AF8, 0x0228C0A0
+		0x009777F0, 0x0069E730, 0x00679AF8, 0x0228C0A0,
+		{ 0x53, 0x8B, 0x5C, 0x24, 0x10 }
 	},
 	{
 		"6EF957059B1A8EF28A24BA14038018D8710AFAF524D2FCD68C40761467D05D27",
 		0x008D9D30, 0x008D94C0, 0x00977B10, 0x00974D10,
-		0x009779A0, 0x0069E7F0, 0x00679BA8, 0x022C40A0
+		0x009779A0, 0x0069E7F0, 0x00679BA8, 0x022C40A0,
+		{ 0x53, 0x8B, 0x5C, 0x24, 0x10 }
 	},
 	{
 		"2755912E00E7CA4EF49BBED520460965A3AC5FAAF789D8EAF8B60AC444712E86",
 		0x008D6F30, 0x008D66C0, 0x00974CF0, 0x00971EE0,
-		0x00974B80, 0x0069EAC0, 0x00679E78, 0x022B40C0
+		0x00974B80, 0x0069EAC0, 0x00679E78, 0x022B40C0,
+		{ 0x53, 0x8B, 0x5C, 0x24, 0x10 }
 	},
 	{
 		"B01F10674D4D5A9F6743864009804FFB8CC5D4964EB9D94D32E35C209153A19A",
 		0x008D7630, 0x008D6DC0, 0x00975400, 0x00972600,
-		0x00975290, 0x0069EA80, 0x00679E08, 0x0229B0E8
+		0x00975290, 0x0069EA80, 0x00679E08, 0x0229B0E8,
+		{ 0x53, 0x8B, 0x5C, 0x24, 0x10 }
 	},
 	{
 		"4DC8AB0909F1AD13F92AFBB8D6E88598DAFFCAA67A26B96AEA9D84006EF1F30F",
 		0x008D74B0, 0x008D6C40, 0x009752A0, 0x009724A0,
-		0x00975130, 0x0069EA80, 0x00679E48, 0x022690E8
+		0x00975130, 0x0069EA80, 0x00679E48, 0x022690E8,
+		{ 0x53, 0x8B, 0x5C, 0x24, 0x10 }
 	},
 	{
 		"A0B0D6A1775BD2765AA2885A0CDFA13F790FD510F00E2E37E50D57330E0777B5",
 		0x008DB100, 0x008DA890, 0x00978EF0, 0x009760F0,
-		0x00978D80, 0x0069F340, 0x0067A6E8, 0x022790E8
+		0x00978D80, 0x0069F340, 0x0067A6E8, 0x022790E8,
+		{ 0x53, 0x8B, 0x5C, 0x24, 0x10 }
 	},
 	{
 		"727830AC521063D5E016835BB46432C4794E323BD91AB52D884E80A5A16C9262",
 		0x008DB210, 0x008DA9A0, 0x00979020, 0x00976220,
-		0x00978EB0, 0x0069F500, 0x0067A8B8, 0x022800E8
+		0x00978EB0, 0x0069F500, 0x0067A8B8, 0x022800E8,
+		{ 0x53, 0x8B, 0x5C, 0x24, 0x10 }
 	},
 	{
 		"F3DEC520AB18A712A11A2503855410C1A472AAA1022BE1CF1E5318D77EE546FC",
 		0x008DD0B0, 0x008DC840, 0x0097AEA0, 0x009780A0,
-		0x0097AD30, 0x006A0A80, 0x0067BE08, 0x022EB0E8
+		0x0097AD30, 0x006A0A80, 0x0067BE08, 0x022EB0E8,
+		{ 0x53, 0x8B, 0x5C, 0x24, 0x10 }
+	},
+	{
+		"224A5A227E635B4678420AEF3F507F6528B6ECE53337C626423406989C88EE42",
+		0x008B4580, 0x008B3FC0, 0x0090DE30, 0x0090B370,
+		0x0090DCC0, 0x006A0780, 0x0067BB28, 0x021B7098,
+		{ 0x56, 0x8B, 0x74, 0x24, 0x10 }
 	}
 };
 static const char OFFICIAL_PUBLIC_KEY_PIN[] =
@@ -298,7 +313,8 @@ static BYTES MakeTrustHook( DWORD address, const BYTES &certificate, const CLIEN
 
 	code.AlignCode();
 	code.Label( "original" );
-	code.Bytes( { 0x53, 0x8B, 0x5C, 0x24, 0x10 } ); // displaced complete prologue
+	code.Data( BYTES( build.sslContextNewPrologue,
+		build.sslContextNewPrologue + sizeof( build.sslContextNewPrologue ) ) ); // displaced complete prologue
 	code.JumpTo( build.sslContextNew + 5 );
 	code.Label( "certificate" );
 	code.Data( certificate );
@@ -458,8 +474,8 @@ int main( int argc, char *argv[] )
 			Require( image[i] == 0, "The section-header slot is in use." );
 		}
 		DWORD hookOffset = GetFileOffset( image, pBuild->sslContextNew );
-		const unsigned char prologue[] = { 0x53, 0x8B, 0x5C, 0x24, 0x10 };
-		Require( memcmp( &image[hookOffset], prologue, sizeof( prologue ) ) == 0,
+		Require( memcmp( &image[hookOffset], pBuild->sslContextNewPrologue,
+			sizeof( pBuild->sslContextNewPrologue ) ) == 0,
 			"The original SSL_CTX_new_ex prologue differs." );
 		DWORD pinOffset = GetFileOffset( image, pBuild->loginConnectCall );
 		DWORD originalDisplacement = 0;
