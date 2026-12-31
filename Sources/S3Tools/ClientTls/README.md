@@ -50,6 +50,7 @@ Heaven 在启动时从 EXE 目录的 `../../Resources/ServerConfig/ClientTls` �
 | 2026-12-14 | 32,034,816 | `727830AC521063D5E016835BB46432C4794E323BD91AB52D884E80A5A16C9262` |
 | 2026-12-17 | 32,473,088 | `F3DEC520AB18A712A11A2503855410C1A472AAA1022BE1CF1E5318D77EE546FC` |
 | 2026-12-26 | 31,211,520 | `224A5A227E635B4678420AEF3F507F6528B6ECE53337C626423406989C88EE42` |
+| 2026-12-31 | 30,863,360 | `BF34ABD709BF3F3198F2AFB0A9C8B50AF3AD278CCEB5A84A64F8C6B8D689A736` |
 
 上述构建均为 x86，固定映像基址 `0x400000`，未启用 ASLR。未知构建或已修改构建拒绝处理，不按版本文件名或统一地址增量推测布局。
 
@@ -102,3 +103,5 @@ Heaven 在启动时从 EXE 目录的 `../../Resources/ServerConfig/ClientTls` �
 2026-12-17 profile and deployment: `DevDoc/2026-12-17-新版客户端接入适配.md`. Build with `-OutputRoot F:\mxd\Jx\Test\Client20261217\Tools`; use `Test/Client20261217/Game.unpacked.original.exe` as the exact input (`0x008DD0B0` / `0x0067BE08` / `0x006A0A80` / `getpeername` IAT `0x022EB0E8`). Deployed SHA256: `119977B56511A589CE117D0E21BD0A77795827893EF5548E92FFB312FA7FAB2B`.
 
 2026-12-26 profile and deployment: `DevDoc/2026-12-26-新版客户端接入适配.md`. Note upstream switched to OpenSSL 3.0.18 (`SSL_CTX_new_ex` 5-byte prologue changed to `56 8B 74 24 10` = `push esi; mov esi, [esp+10h]`; `cert_store` remains `+0x14`). Build with `-OutputRoot F:\mxd\Jx\Test\Client20261226\Tools`; use `Test/Client20261226/Game.unpacked.original.exe` as the exact input (`0x008B4580` / `0x0067BB28` / `0x006A0780` / `getpeername` IAT `0x021B7098`). Deployed SHA256: `697A1C069B8FD1725EB3C7D4C90163950D40D6E247FFE49CDED9C3523A6D28E5`. Pending actual client login/world verification.
+
+2026-12-31 profile and deployment: `DevDoc/2026-12-31-新版客户端接入适配.md`. Retains OpenSSL 3.0.18 (`SSL_CTX_new_ex` 5-byte prologue `56 8B 74 24 10`, `cert_store` `+0x14`). Build with `-OutputRoot F:\mxd\Jx\Test\Client20261231\Tools`; use `Test/Client20261231/Game.unpacked.original.exe` as the exact input (`0x008B47D0` / `0x0067BBE8` / `0x006A0830` / `getpeername` IAT `0x02162098`). Deployed SHA256: `5AE92AC9FAB3E574EC06149648A6C04062AE85CC38DBF82726902312B284FEF1`. Pending actual client login/world verification.

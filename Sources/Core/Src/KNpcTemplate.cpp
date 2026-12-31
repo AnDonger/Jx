@@ -156,6 +156,10 @@ void	KNpcTemplate::InitNpcBaseData(int nNpcTemplateId)
 	g_NpcSetting.GetInteger(nNpcTempRow, "StandFrame",	15, &m_StandFrame);
 	g_NpcSetting.GetInteger(nNpcTempRow, "StandFrame1", 15, &m_StandFrame1);
 	g_NpcSetting.GetInteger(nNpcTempRow, "Stature",		0,  &m_nStature);
+	g_NpcSetting.GetInteger(nNpcTempRow, "BarrierW",		0,  &m_nBarrierWidth);
+	g_NpcSetting.GetInteger(nNpcTempRow, "BarrierH",		0,  &m_nBarrierHeight);
+	if (m_nBarrierWidth < 0) m_nBarrierWidth = 0;
+	if (m_nBarrierHeight < 0) m_nBarrierHeight = 0;
 
 #ifdef _SERVER	
 	g_NpcSetting.GetInteger(nNpcTempRow, "Treasure",		0, &m_Treasure);

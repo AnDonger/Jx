@@ -159,6 +159,8 @@ void KNpc::Init()
 	m_ActiveSkillID = 0;
 	m_SkillParam1 = 0;
 	m_SkillParam2 = 0;
+	m_nBarrierWidth = 0;
+	m_nBarrierHeight = 0;
 
 #ifndef _SERVER
 	m_nChatContentLen = 0;
@@ -5906,6 +5908,8 @@ void	KNpc::LoadDataFromTemplate(int nNpcTemplateId, int nLevel)
 	m_StandFrame1 = pNpcTemp->m_StandFrame1;
 	m_NpcSettingIdx = pNpcTemp->m_NpcSettingIdx;
 	m_nStature		= pNpcTemp->m_nStature;
+	m_nBarrierWidth	= pNpcTemp->m_nBarrierWidth;
+	m_nBarrierHeight	= pNpcTemp->m_nBarrierHeight;
 
 #ifdef _SERVER	
 	m_Treasure		= pNpcTemp->m_Treasure;

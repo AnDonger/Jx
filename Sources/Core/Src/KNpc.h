@@ -228,6 +228,8 @@ public:
 	int					m_Height;				// Npc的高度(跳跃的时候非零)
 	BYTE				m_btRankId;
 	int					m_nStature;				//Tall 
+	int					m_nBarrierWidth;
+	int					m_nBarrierHeight;
 
 	BYTE				m_btStateInfo[MAX_NPC_RECORDER_STATE];	// Npc当前最新的几个状态 
 	int					m_nNextStatePos;		// 下一次状态在m_btState的位置	

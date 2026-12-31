@@ -485,21 +485,20 @@ void KNpcSet::SetID(int m_nIndex)
 	m_dwIDCreator++;
 }
 
-int KNpcSet::GetDistance(int nIdx1, int nIdx2)
+static __int64 GetNpcDistanceSquare64(int nIdx1, int nIdx2)
 {
-	int	nRet = 0;
 	if (Npc[nIdx1].m_SubWorldIndex != Npc[nIdx2].m_SubWorldIndex)
 		return -1;
 
+	__int64 llXOff = 0;
+	__int64 llYOff = 0;
 	if (Npc[nIdx1].m_RegionIndex == Npc[nIdx2].m_RegionIndex)
 	{
-		int XOff = (Npc[nIdx1].m_MapX - Npc[nIdx2].m_MapX) * SubWorld[Npc[nIdx1].m_SubWorldIndex].m_nCellWidth;
-		XOff += (Npc[nIdx1].m_OffX - Npc[nIdx2].m_OffX) >> 10;
+		llXOff = (Npc[nIdx1].m_MapX - Npc[nIdx2].m_MapX) * SubWorld[Npc[nIdx1].m_SubWorldIndex].m_nCellWidth;
+		llXOff += (Npc[nIdx1].m_OffX - Npc[nIdx2].m_OffX) >> 10;
 
-		int YOff = (Npc[nIdx1].m_MapY - Npc[nIdx2].m_MapY) * SubWorld[Npc[nIdx1].m_SubWorldIndex].m_nCellHeight;
-		YOff += (Npc[nIdx1].m_OffY - Npc[nIdx2].m_OffY) >> 10;
-
-		nRet = (int)sqrt(double(XOff * XOff + YOff * YOff)); // Fixed By MrChuCong@gmail.com
+		llYOff = (Npc[nIdx1].m_MapY - Npc[nIdx2].m_MapY) * SubWorld[Npc[nIdx1].m_SubWorldIndex].m_nCellHeight;
+		llYOff += (Npc[nIdx1].m_OffY - Npc[nIdx2].m_OffY) >> 10;
 	}
 	else
 	{
@@ -519,50 +518,43 @@ int KNpcSet::GetDistance(int nIdx1, int nIdx2)
 			Npc[nIdx2].m_OffY,
 			&X2,
 			&Y2);
-
-		nRet = (int)sqrt(double(X2 - X1) * (X2 - X1) + (Y2 - Y1) * (Y2 - Y1)); // Fixed By MrChuCong@gmail.com
+		llXOff = X2 - X1;
+		llYOff = Y2 - Y1;
 	}
-	return nRet;
+
+	__int64 llDistSq = llXOff * llXOff + llYOff * llYOff;
+	if (Npc[nIdx1].m_nBarrierWidth > 1 || Npc[nIdx2].m_nBarrierWidth > 1 ||
+		Npc[nIdx1].m_nBarrierHeight > 1 || Npc[nIdx2].m_nBarrierHeight > 1)
+	{
+		const int nCellWidth = SubWorld[Npc[nIdx1].m_SubWorldIndex].m_nCellWidth;
+		const int nW = Npc[nIdx1].m_nBarrierWidth + Npc[nIdx2].m_nBarrierWidth;
+		const int nH = Npc[nIdx1].m_nBarrierHeight + Npc[nIdx2].m_nBarrierHeight;
+		const int nSize = (nW + nH) * nCellWidth / 2 + nCellWidth * 2;
+		const __int64 llDR = (__int64)nSize * nSize;
+		if (llDistSq > llDR)
+			llDistSq -= llDR;
+		else
+			llDistSq = 0;
+	}
+	return llDistSq;
+}
+
+int KNpcSet::GetDistance(int nIdx1, int nIdx2)
+{
+	const __int64 llDistSq = GetNpcDistanceSquare64(nIdx1, nIdx2);
+	if (llDistSq < 0)
+		return -1;
+	return (int)sqrt((double)llDistSq);
 }
 
 int		KNpcSet::GetDistanceSquare(int nIdx1, int nIdx2)
 {
-	int	nRet = 0;
-	if (Npc[nIdx1].m_SubWorldIndex != Npc[nIdx2].m_SubWorldIndex)
+	const __int64 llDistSq = GetNpcDistanceSquare64(nIdx1, nIdx2);
+	if (llDistSq < 0)
 		return -1;
-
-	if (Npc[nIdx1].m_RegionIndex == Npc[nIdx2].m_RegionIndex)
-	{
-		int XOff = (Npc[nIdx1].m_MapX - Npc[nIdx2].m_MapX) * SubWorld[Npc[nIdx1].m_SubWorldIndex].m_nCellWidth;
-		XOff += (Npc[nIdx1].m_OffX - Npc[nIdx2].m_OffX) >> 10;
-
-		int YOff = (Npc[nIdx1].m_MapY - Npc[nIdx2].m_MapY) * SubWorld[Npc[nIdx1].m_SubWorldIndex].m_nCellHeight;
-		YOff += (Npc[nIdx1].m_OffY - Npc[nIdx2].m_OffY) >> 10;
-
-		nRet = (int)(XOff * XOff + YOff * YOff);
-	}
-	else
-	{
-		int X1, Y1;
-		SubWorld[Npc[nIdx1].m_SubWorldIndex].Map2Mps(Npc[nIdx1].m_RegionIndex, 
-			Npc[nIdx1].m_MapX,
-			Npc[nIdx1].m_MapY,
-			Npc[nIdx1].m_OffX,
-			Npc[nIdx1].m_OffY,
-			&X1,
-			&Y1);
-		int X2, Y2;
-		SubWorld[Npc[nIdx2].m_SubWorldIndex].Map2Mps(Npc[nIdx2].m_RegionIndex, 
-			Npc[nIdx2].m_MapX,
-			Npc[nIdx2].m_MapY,
-			Npc[nIdx2].m_OffX,
-			Npc[nIdx2].m_OffY,
-			&X2,
-			&Y2);
-
-		nRet = (int)((X2 - X1) * (X2 - X1) + (Y2 - Y1) * (Y2 - Y1));
-	}
-	return nRet;
+	if (llDistSq > 0x7FFFFFFF)
+		return 0x7FFFFFFF;
+	return (int)llDistSq;
 }
 
 int		KNpcSet::GetNextIdx(int nIdx)

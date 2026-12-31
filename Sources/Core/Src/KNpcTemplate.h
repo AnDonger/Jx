@@ -122,6 +122,8 @@ public:
 	int		m_nSkillLevel[4];
 	BOOL	m_bHaveLoadedFromTemplate;
 	int		m_nStature;	
+	int		m_nBarrierWidth;
+	int		m_nBarrierHeight;
 	int		m_nLevel;
 	
 public:
@@ -130,7 +132,7 @@ public:
 	static int		GetNpcLevelDataFromScript(KLuaScript * pScript, char * szDataName, int nLevel, char * szParam);
 	static int		GetNpcLevelDataFromScript(KLuaScript * pScript, char * szDataName, int nLevel, double nParam1, double nParam2, double nParam3);
 	static int		SkillString2Id(char * szSkillString);
-	KNpcTemplate(){	m_bHaveLoadedFromTemplate = FALSE;};
+	KNpcTemplate(){	m_bHaveLoadedFromTemplate = FALSE; m_nBarrierWidth = 0; m_nBarrierHeight = 0;};
 };
 
 extern KNpcTemplate	* g_pNpcTemplate[MAX_NPCSTYLE][MAX_NPC_LEVEL]; //0,0ÎªÆðµã
