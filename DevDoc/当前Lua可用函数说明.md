@@ -1,5 +1,23 @@
 ﻿# 当前 Lua 可用函数说明（Lua函数表）
 
+## 2026-12-09 万仙阵活动、全局变量与掉落辅助接口
+
+新增 10 个同时注册于 `GameScriptFuns` 与 `WorldScriptFuns` 的通用 Lua 接口，并调整 `ThrowItem`、`OpenMission`／`RunMission` 与受限白名单作用域（全部均已接入当前编译版，不开放数据库直连或 SQL 接口）：
+
+- `GetGlobalValue(idx)`：只读读取跨地图全局整数表 `g_nScriptGlobalValues[idx]`（`0 <= idx <= 2047`），越界或非整数返回 `0`。典型用途：读取 `440`（准备分钟）、`441`（战斗分钟）、`442`（万仙阵-幻当前元素索引 `0..3`）、`400..423`（各万仙阵 BOSS / 宝箱运行时状态）。
+- `SetGlobalValue(idx, val)`：设置 `g_nScriptGlobalValues[idx] = val`（`0 <= idx <= 2047`，`val` 为 32 位整数），成功返回 `1`，参数非法返回 `0`。同步加入 `g_IsNpcDeathScriptFunctionAllowed` 死亡脚本白名单（供记录宝箱／击杀状态）。
+- `SetNpcName(npcIdx, name)`：修改服务端在场 `Npc[npcIdx].Name`（按模板缓冲区长度截断），若该 NPC 已入区域则调用 `NpcSet.BroadcastSync(npcIdx)` 广播同步。已加入死亡脚本白名单，可用于脚本动态设置阵营名称或宝箱名。
+- `GetNpcID(npcIdx)`：只读返回服务端在场 `Npc[npcIdx].m_dwID`，无效返回 `0`。已加入死亡脚本白名单。
+- `LockCamp(locked)`：设置当前角色阵营锁定标记（`locked ~= 0` 锁定，`0` 解锁）；锁定期间 `ChangePKCamp`／`SetPK` 拒绝玩家手动切换阵营／PK 阵营，切出活动地图或传送回城脚本应显式调用 `LockCamp(0)` 解锁。成功返回 `1`，无有效角色返回 `0`。
+- `DelHandItem([genre[, detail[, particular[, level]]]])`：检查并删除当前角色鼠标手持物品（`m_ItemList.Hand()`），可选参数传 `-1` 表示该字段通配（`level <= 0` 不限等级）；匹配成功则移除物品并销毁实例返回 `1`，无手持物品或不匹配返回 `0`（用于如 `招魂幡.lua` 等手持道具清理；已加入 `IsItemTransactionFunction` 道具事务白名单）。
+- `IsPlayerInsideWeapon()`：只读兼容占位接口，当前固定返回 `0`（兼容原城内传送门／活动前检查脚本）。
+- `StopUsePills()`：若当前角色处于打坐（`do_sit`）状态则令其站立（`do_stand`），当前固定返回 `0`。
+- `KillNpcByIdx([npcIdx])`：移除指定的非玩家 NPC（省略或 `<= 0` 时取 `Player[nPlayer].GetTargetNpc()`）并从所在 Region 与 `NpcSet` 清理；成功返回 `1`，目标无效或为玩家返回 `0`。
+- `DropGroundItem(npcIdx, playerIdx, genre, detail, particular, level, series, luck[, magicCount])`：从指定 NPC 位置生成指定四元组／五行／幸运与可选蓝色随机魔法词条数（`magicCount` 截取 `0..6`，每条填入 `max(level, 1)`，白色／黄金／材料传 `0`；材料 `level=1` 自动回退真实 `level=0` 模板）。若处于本次 `g_NpcDeathContext` 死亡上下文内且 `npcIdx == NpcIndex`，则并入本次死亡掉落事务缓冲（单次最多 `64` 件，随 `OnDeath` 成功后统一落袋并设置归属）；否则直接在 `Npc[npcIdx]` 所在 `SubWorld` 周围地面创建掉落对象。成功返回 `1`，参数／模板无效或超出上限返回 `0`。已加入 `g_IsNpcDeathScriptFunctionAllowed` 死亡脚本白名单。
+- `g_IsNpcDeathScriptFunctionAllowed` 额外开放白名单：在原有数值／任务／队伍／提示接口基础上新增开放 `DropGroundItem`、`AddNpc`、`DelNpc`、`SetNpcName`、`SetNpcScript`、`GetNpcID`、`GetGlobalValue`、`SetGlobalValue`、`AddGlobalCountNews`、`Msg2SubWorld` 及基础数学库 `random`、`floor`、`ceil`、`min`、`max`、`abs`、`mod`、`getn`。
+- `ThrowItem(...)` 单次死亡回调最大掉落数量上限由 `32` 放宽至 `64`。
+- `OpenMission(missionId)` / `RunMission(missionId)`：放开“必须存在有效 `PlayerIndex > 0`”的限制，允许由服务端主循环／定时触发器等无玩家上下文按当前 `SubWorldIndex` 正常开启并运行旧 `Mission` 脚本，并在 `KMission::ExecuteScript` 内自动小写化脚本路径、缺失时调用 `ReLoadScript` 懒加载。
+
 ## 2026-12-08 已穿戴装备读取与法器聚灵接口
 
 新增两个通用 Lua 接口并扩展 `GetYMD` 作用域：
@@ -109,7 +127,7 @@ end
 ThrowItem(npcIndex, PlayerIndex, 3, 15, 0, 1, 0, 0)
 ```
 
-八参数依次为死亡NPC服务端索引、原击杀玩家索引、genre、detail、particular、level、series、luck，均需非负整数；物品还须能从真实模板生成。仅服务器同步调用的死亡事务有效，NPC和玩家参数必须匹配真实本次击杀上下文；普通NPC/道具脚本不可借此任意造地面物品。成功返回1，非法参数、模板失败或一次超过32件会报错。材料表无等级列时兼容原脚本level=1，按真实level=0模板生成。
+八参数依次为死亡NPC服务端索引、原击杀玩家索引、genre、detail、particular、level、series、luck，均需非负整数；物品还须能从真实模板生成。仅服务器同步调用的死亡事务有效，NPC和玩家参数必须匹配真实本次击杀上下文；普通NPC/道具脚本不可借此任意造地面物品。成功返回1，非法参数、模板失败或一次超过64件会报错（2026-12-09 由原32件上限调整为64件）。材料表无等级列时兼容原脚本level=1，按真实level=0模板生成。
 
 先预生成真实物品，等OnDeath整个成功后才逐个放到死亡位置附近地面，并设置击杀者归属；任一放置失败撤销本次已建地面对象、预留物品和玩家／真实队员事务中的任务、背包及金钱变更。原生普通掉落和已结算的战斗经验是独立步骤，不在死亡Lua事务内回滚。
 
@@ -4680,8 +4698,8 @@ OpenMission(missionId)
 
 - 参数：missionId：非负原任务表ID。
 - 返回：无。
-- 限制／说明：新增当前世界Mission实例并从原Mission表第2列读取脚本，执行InitMission；还要求有效玩家，实例存在则拒绝。要求服务端提供正确的subworldindex上下文及已加载的原任务表；属于旧Mission活动系统，不是角色任务栏TaskNote，也不代表当前活动已适配。
-- 实现：[`LuaInitMission`](F:/mxd/Jx/Sources/Core/Src/ScriptFuns.cpp:5200)。
+- 限制／说明：新增当前世界Mission实例并从原Mission表第2列读取脚本，执行InitMission；允许无玩家上下文（`PlayerIndex <= 0`，例如定时开关与服务端调度器），实例已存在则拒绝。要求服务端提供正确的subworldindex上下文及已加载的原任务表；属于旧Mission活动系统，不是角色任务栏TaskNote。
+- 实现：[`LuaInitMission`](F:/mxd/Jx/Sources/Core/Src/ScriptFuns.cpp:7477)。
 
 用法示例：
 
@@ -4699,8 +4717,8 @@ RunMission(missionId)
 
 - 参数：missionId：已打开的原Mission ID。
 - 返回：无。
-- 限制／说明：查找实例并执行原脚本RunMission；要求有效玩家。要求服务端提供正确的subworldindex上下文及已加载的原任务表；属于旧Mission活动系统，不是角色任务栏TaskNote，也不代表当前活动已适配。
-- 实现：[`LuaRunMission`](F:/mxd/Jx/Sources/Core/Src/ScriptFuns.cpp:5240)。
+- 限制／说明：查找实例并执行原脚本RunMission；允许无玩家上下文（`PlayerIndex <= 0`，例如定时开关与服务端调度器）。要求服务端提供正确的subworldindex上下文及已加载的原任务表；属于旧Mission活动系统，不是角色任务栏TaskNote。
+- 实现：[`LuaRunMission`](F:/mxd/Jx/Sources/Core/Src/ScriptFuns.cpp:7516)。
 
 用法示例：
 

@@ -166,7 +166,8 @@ BOOL KRegion::LoadObject(int nSubWorld, int nX, int nY)
 	}
 
 	// 服务端专用 NPC、物件、触发点仍由原服务端资源补充。
-	LoadServerObject(nSubWorld, nX, nY);
+	BOOL bHasServerTrap = FALSE;
+	LoadServerObject(nSubWorld, nX, nY, &bHasServerTrap);
 	DWORD dwLength = Sections[REGION_OBSTACLE_FILE_INDEX].uLength;
 	if (dwLength)
 	{
@@ -179,7 +180,7 @@ BOOL KRegion::LoadObject(int nSubWorld, int nX, int nY)
 		// 与场景读取规则一致：存在的区域中，空障碍段表示无静态障碍。
 		ZeroMemory(m_Obstacle, sizeof(m_Obstacle));
 	}
-	if (Sections[REGION_TRAP_FILE_INDEX].uLength)
+	if (!bHasServerTrap && Sections[REGION_TRAP_FILE_INDEX].uLength)
 	{
 		Data.Seek(dwHeadSize + Sections[REGION_TRAP_FILE_INDEX].uOffset, FILE_BEGIN);
 		if (!LoadServerTrap(&Data, Sections[REGION_TRAP_FILE_INDEX].uLength))
@@ -188,8 +189,10 @@ BOOL KRegion::LoadObject(int nSubWorld, int nX, int nY)
 	return TRUE;
 }
 
-BOOL KRegion::LoadServerObject(int nSubWorld, int nX, int nY)
+BOOL KRegion::LoadServerObject(int nSubWorld, int nX, int nY, BOOL *pbHasServerTrap)
 {
+	if (pbHasServerTrap)
+		*pbHasServerTrap = FALSE;
 	BOOL bLoaded = FALSE;
 	KPakFile	cData;
 	char		szFilePath[80];
@@ -216,8 +219,13 @@ BOOL KRegion::LoadServerObject(int nSubWorld, int nX, int nY)
 		bLoaded = LoadServerObstacle(&cData, sElemFile[REGION_OBSTACLE_FILE_INDEX].uLength);
 
 		// 载入trap信息
-		cData.Seek(dwHeadSize + sElemFile[REGION_TRAP_FILE_INDEX].uOffset, FILE_BEGIN);
-		LoadServerTrap(&cData, sElemFile[REGION_TRAP_FILE_INDEX].uLength);
+		if (sElemFile[REGION_TRAP_FILE_INDEX].uLength)
+		{
+			cData.Seek(dwHeadSize + sElemFile[REGION_TRAP_FILE_INDEX].uOffset, FILE_BEGIN);
+			if (LoadServerTrap(&cData, sElemFile[REGION_TRAP_FILE_INDEX].uLength) &&
+				pbHasServerTrap && sElemFile[REGION_TRAP_FILE_INDEX].uLength > sizeof(KTrapFileHead))
+				*pbHasServerTrap = TRUE;
+		}
 
 		// 载入npc数据
 		cData.Seek(dwHeadSize + sElemFile[REGION_NPC_FILE_INDEX].uOffset, FILE_BEGIN);
@@ -259,6 +267,8 @@ BOOL KRegion::LoadServerObject(int nSubWorld, int nX, int nY)
 		{
 			if (!LoadServerTrap(&cTrapData, cTrapData.Size()))
 				g_DebugLog("[Trap] Invalid region data: %s", szFile);
+			else if (pbHasServerTrap && cTrapData.Size() > sizeof(KTrapFileHead))
+				*pbHasServerTrap = TRUE;
 			cTrapData.Close();
 		}
 

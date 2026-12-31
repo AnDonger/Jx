@@ -36,6 +36,7 @@
 #include "KPlayerDef.h"
 #include "TaskDef.h"
 #ifdef _SERVER
+int g_nScriptGlobalValues[2048] = {0};
 //#include "KNetServer.h"
 //#include "../MultiServer/Heaven/interface/iServer.h"
 #include "KNewProtocolProcess.h"
@@ -1398,7 +1399,7 @@ int GetSubWorldIndex(Lua_State * L)
 	if (lua_isnil(L,Lua_GetTopIndex(L)))
         return -1;
 	int nIndex = (int)Lua_ValueToNumber(L, Lua_GetTopIndex(L));
-    if (nIndex >= MAX_SUBWORLD || nIndex <= 0) 
+    if (nIndex >= MAX_SUBWORLD || nIndex < 0) 
 	{
 		_ASSERT(0);
 		return -1;
@@ -3730,7 +3731,7 @@ int LuaGetNpcLevel(Lua_State* L)
 int LuaThrowItem(Lua_State* L)
 {
 	int Values[8];
-	BOOL bValid = g_NpcDeathContext && Lua_GetTopIndex(L) == 8 && g_NpcDeathContext->Items.size() < 32;
+	BOOL bValid = g_NpcDeathContext && Lua_GetTopIndex(L) == 8 && g_NpcDeathContext->Items.size() < 64;
 	for (int i = 0; bValid && i < 8; i++)
 		bValid = ReadScriptInteger(L, i + 1, 0, 2147483647, &Values[i]);
 	if (bValid)
@@ -5399,6 +5400,8 @@ int LuaAddNpc(Lua_State * L)
 	//question
 	int nNpcIdx = NpcSet.Add(nNpcIdxInfo, (int)lua_tonumber(L, 3), (int)lua_tonumber(L,4), (int)lua_tonumber(L,5));
 	//	g_StrCpy(Npc[nNpcIdx].Name, (char*)pName);
+	if (nNpcIdx > 0)
+		NpcSet.BroadcastSync(nNpcIdx);
 	Lua_PushNumber(L, nNpcIdx);
     return 1;
 }
@@ -5475,8 +5478,15 @@ int LuaSetNpcActionScript(Lua_State * L)
 	if (Lua_GetTopIndex(L) < 2 ) return 0;
 	int nNpcIndex = (int)Lua_ValueToNumber(L, 1);
 	if (nNpcIndex <= 0 || nNpcIndex >= MAX_NPC) return 0;
-	strcpy(Npc[nNpcIndex].ActionScript, Lua_ValueToString(L,2));
-	Npc[nNpcIndex].m_ActionScriptID = g_FileName2Id((char *)Lua_ValueToString(L,2));
+	const char* pszScript = Lua_ValueToString(L, 2);
+	if (!pszScript) return 0;
+	g_StrCpyLen(Npc[nNpcIndex].ActionScript, pszScript, sizeof(Npc[nNpcIndex].ActionScript));
+	g_StrLower(Npc[nNpcIndex].ActionScript);
+	Npc[nNpcIndex].m_ActionScriptID = g_FileName2Id(Npc[nNpcIndex].ActionScript);
+	if (Npc[nNpcIndex].ActionScript[0] && !g_GetScript(Npc[nNpcIndex].m_ActionScriptID))
+		ReLoadScript(Npc[nNpcIndex].ActionScript);
+	if (Npc[nNpcIndex].m_Kind == kind_normal)
+		g_StrCpyLen(Npc[nNpcIndex].m_szDeathScript, Npc[nNpcIndex].ActionScript, sizeof(Npc[nNpcIndex].m_szDeathScript));
 	return 0;
 }
 
@@ -7478,17 +7488,11 @@ int LuaInitMission(Lua_State * L)
 		return 0;
 	int nPlayerIndex = GetPlayerIndex(L);
 	
-	if (nPlayerIndex <= 0) 
-		return 0;
-	
 	KMission Mission;
 	Mission.SetMissionId(nMissionId);
 	KMission * pMission = SubWorld[nSubWorldIndex].m_MissionArray.GetData(&Mission);
 	if (pMission)
-	{
-		_ASSERT(0);
 		return 0;
-	}
 	
 	pMission = SubWorld[nSubWorldIndex].m_MissionArray.Add();
 	if (pMission)
@@ -7498,7 +7502,12 @@ int LuaInitMission(Lua_State * L)
 		char szScript[MAX_PATH];
 		g_MissionTabFile.GetString(nMissionId + 1, 2, "", szScript, MAX_PATH);
 		if (szScript[0])
-			Player[nPlayerIndex].ExecuteScript(szScript, "InitMission", "");
+		{
+			if (nPlayerIndex > 0 && nPlayerIndex < MAX_PLAYER)
+				Player[nPlayerIndex].ExecuteScript(szScript, "InitMission", "");
+			else
+				pMission->ExecuteScript(szScript, "InitMission", 0);
+		}
 	}
 	
 	return 0;
@@ -7518,8 +7527,6 @@ int LuaRunMission(Lua_State * L)
 		return 0;
 	int nPlayerIndex = GetPlayerIndex(L);
 	
-	if (nPlayerIndex <= 0) 
-		return 0;
 	KMission Mission;
 	Mission.SetMissionId(nMissionId);
 	KMission * pMission = SubWorld[nSubWorldIndex].m_MissionArray.GetData(&Mission);
@@ -7528,7 +7535,12 @@ int LuaRunMission(Lua_State * L)
 		char szScript[MAX_PATH];
 		g_MissionTabFile.GetString(nMissionId + 1, 2, "", szScript, MAX_PATH);
 		if (szScript[0])
-			Player[nPlayerIndex].ExecuteScript(szScript, "RunMission", "");
+		{
+			if (nPlayerIndex > 0 && nPlayerIndex < MAX_PLAYER)
+				Player[nPlayerIndex].ExecuteScript(szScript, "RunMission", "");
+			else
+				pMission->ExecuteScript(szScript, "RunMission", 0);
+		}
 	}
 	
 	return 0;
@@ -8674,6 +8686,222 @@ static int LuaRentStoreBox(Lua_State* L)
 	Lua_PushNumber(L, bValid ? 1 : 0);
 	return 1;
 }
+
+int LuaGetGlobalValue(Lua_State* L)
+{
+	int nIdx = -1;
+	if (Lua_GetTopIndex(L) == 1 &&
+		ReadScriptInteger(L, 1, 0, sizeof(g_nScriptGlobalValues) / sizeof(g_nScriptGlobalValues[0]) - 1, &nIdx))
+		Lua_PushNumber(L, g_nScriptGlobalValues[nIdx]);
+	else
+		Lua_PushNumber(L, 0);
+	return 1;
+}
+
+int LuaSetGlobalValue(Lua_State* L)
+{
+	int nIdx = -1, nVal = 0;
+	if (Lua_GetTopIndex(L) == 2 &&
+		ReadScriptInteger(L, 1, 0, sizeof(g_nScriptGlobalValues) / sizeof(g_nScriptGlobalValues[0]) - 1, &nIdx) &&
+		ReadScriptInteger(L, 2, INT_MIN, INT_MAX, &nVal))
+	{
+		g_nScriptGlobalValues[nIdx] = nVal;
+		Lua_PushNumber(L, 1);
+		return 1;
+	}
+	Lua_PushNumber(L, 0);
+	return 1;
+}
+
+int LuaSetNpcName(Lua_State* L)
+{
+	int nNpcIdx = 0;
+	const char* pszName = NULL;
+	if (Lua_GetTopIndex(L) >= 2 &&
+		ReadScriptInteger(L, 1, 1, MAX_NPC - 1, &nNpcIdx) &&
+		Npc[nNpcIdx].m_Index > 0 &&
+		Lua_GetValueType(L, 2) == LUA_TSTRING &&
+		(pszName = Lua_ValueToString(L, 2)) != NULL)
+	{
+		g_StrCpyLen(Npc[nNpcIdx].Name, pszName, sizeof(Npc[nNpcIdx].Name));
+		if (Npc[nNpcIdx].m_RegionIndex >= 0)
+			NpcSet.BroadcastSync(nNpcIdx);
+		Lua_PushNumber(L, 1);
+		return 1;
+	}
+	Lua_PushNumber(L, 0);
+	return 1;
+}
+
+int LuaGetNpcID(Lua_State* L)
+{
+	int nNpcIdx = 0;
+	if (Lua_GetTopIndex(L) == 1 &&
+		ReadScriptInteger(L, 1, 1, MAX_NPC - 1, &nNpcIdx) &&
+		Npc[nNpcIdx].m_Index > 0)
+		Lua_PushNumber(L, (double)Npc[nNpcIdx].m_dwID);
+	else
+		Lua_PushNumber(L, 0);
+	return 1;
+}
+
+int LuaLockCamp(Lua_State* L)
+{
+	int nPlayer = GetPlayerIndex(L);
+	int nLock = 0;
+	if (nPlayer > 0 && nPlayer < MAX_PLAYER && Player[nPlayer].m_nIndex > 0 &&
+		Lua_GetTopIndex(L) >= 1 && ReadScriptInteger(L, 1, INT_MIN, INT_MAX, &nLock))
+	{
+		Player[nPlayer].SetCampLocked(nLock != 0);
+		Lua_PushNumber(L, 1);
+		return 1;
+	}
+	Lua_PushNumber(L, 0);
+	return 1;
+}
+
+int LuaDelHandItem(Lua_State* L)
+{
+	int nTop = Lua_GetTopIndex(L);
+	int nPlayer = GetPlayerIndex(L);
+	Lua_SetTopIndex(L, nTop);
+	int nHand = (nPlayer > 0 && nPlayer < MAX_PLAYER && Player[nPlayer].m_nIndex > 0) ? Player[nPlayer].m_ItemList.Hand() : 0;
+	if (nHand <= 0 || nHand >= MAX_ITEM)
+	{
+		Lua_PushNumber(L, 0);
+		return 1;
+	}
+	int nGenre = -1, nDetail = -1, nParticular = -1, nLevel = 0;
+	if (nTop >= 1) ReadScriptInteger(L, 1, -1, 2147483647, &nGenre);
+	if (nTop >= 2) ReadScriptInteger(L, 2, -1, 2147483647, &nDetail);
+	if (nTop >= 3) ReadScriptInteger(L, 3, -1, 2147483647, &nParticular);
+	if (nTop >= 4) ReadScriptInteger(L, 4, 0, 2147483647, &nLevel);
+	if ((nGenre < 0 || Item[nHand].GetGenre() == nGenre) &&
+		(nDetail < 0 || Item[nHand].GetDetailType() == nDetail) &&
+		(nParticular < 0 || Item[nHand].GetParticular() == nParticular) &&
+		(nLevel <= 0 || Item[nHand].GetLevel() == nLevel))
+	{
+		Player[nPlayer].m_ItemList.Remove(nHand);
+		ItemSet.Remove(nHand);
+		Lua_PushNumber(L, 1);
+		return 1;
+	}
+	Lua_PushNumber(L, 0);
+	return 1;
+}
+
+int LuaIsPlayerInsideWeapon(Lua_State* L)
+{
+	Lua_PushNumber(L, 0);
+	return 1;
+}
+
+int LuaStopUsePills(Lua_State* L)
+{
+	int nPlayer = GetPlayerIndex(L);
+	if (nPlayer > 0 && nPlayer < MAX_PLAYER && Player[nPlayer].m_nIndex > 0 && Player[nPlayer].m_nIndex < MAX_NPC)
+	{
+		int nNpcIdx = Player[nPlayer].m_nIndex;
+		if (Npc[nNpcIdx].m_Doing == do_sit)
+		{
+			Npc[nNpcIdx].SendCommand(do_stand);
+		}
+	}
+	Lua_PushNumber(L, 0);
+	return 1;
+}
+
+int LuaKillNpcByIdx(Lua_State* L)
+{
+	int nNpcIdx = 0;
+	if (Lua_GetTopIndex(L) >= 1 && Lua_IsNumber(L, 1))
+		ReadScriptInteger(L, 1, 0, MAX_NPC - 1, &nNpcIdx);
+	if (nNpcIdx <= 0)
+	{
+		int nPlayer = GetPlayerIndex(L);
+		if (nPlayer > 0 && nPlayer < MAX_PLAYER)
+			nNpcIdx = Player[nPlayer].GetTargetNpc();
+	}
+	if (nNpcIdx <= 0 || nNpcIdx >= MAX_NPC || Npc[nNpcIdx].m_Index <= 0 || Npc[nNpcIdx].IsPlayer())
+	{
+		Lua_PushNumber(L, 0);
+		return 1;
+	}
+	if (Npc[nNpcIdx].m_RegionIndex >= 0 && Npc[nNpcIdx].m_SubWorldIndex >= 0 && Npc[nNpcIdx].m_SubWorldIndex < MAX_SUBWORLD)
+	{
+		SubWorld[Npc[nNpcIdx].m_SubWorldIndex].m_Region[Npc[nNpcIdx].m_RegionIndex].RemoveNpc(nNpcIdx);
+		SubWorld[Npc[nNpcIdx].m_SubWorldIndex].m_Region[Npc[nNpcIdx].m_RegionIndex].DecRef(Npc[nNpcIdx].m_MapX, Npc[nNpcIdx].m_MapY, obj_npc);
+	}
+	NpcSet.Remove(nNpcIdx);
+	Lua_PushNumber(L, 1);
+	return 1;
+}
+
+int LuaDropGroundItem(Lua_State* L)
+{
+	int nTop = Lua_GetTopIndex(L);
+	if (nTop < 8 || nTop > 9)
+	{
+		Lua_PushNumber(L, 0);
+		return 1;
+	}
+	int Values[9] = { 0 };
+	for (int i = 0; i < nTop; i++)
+	{
+		if (!ReadScriptInteger(L, i + 1, 0, 2147483647, &Values[i]))
+		{
+			Lua_PushNumber(L, 0);
+			return 1;
+		}
+	}
+	int nNpcIdx = Values[0];
+	int nPlayerIdx = Values[1];
+	int nGenre = Values[2];
+	int nDetail = Values[3];
+	int nParticular = Values[4];
+	int nLevel = Values[5];
+	int nSeries = Values[6];
+	int nLuck = Values[7];
+	int nMagicCount = nTop >= 9 ? Values[8] : 0;
+	if (nMagicCount > 6)
+		nMagicCount = 6;
+	if (nNpcIdx <= 0 || nNpcIdx >= MAX_NPC || Npc[nNpcIdx].m_Index <= 0 || Npc[nNpcIdx].m_RegionIndex < 0)
+	{
+		Lua_PushNumber(L, 0);
+		return 1;
+	}
+	int Magic[6] = { 0 };
+	for (int i = 0; i < nMagicCount; i++)
+		Magic[i] = nLevel > 0 ? nLevel : 1;
+	int nItem = ItemSet.Add(nGenre, nSeries, nLevel, nLuck, nDetail, nParticular, Magic, g_SubWorldSet.GetGameVersion());
+	if (!nItem && nGenre == item_materials && nLevel == 1)
+		nItem = ItemSet.Add(nGenre, nSeries, 0, nLuck, nDetail, nParticular, Magic, g_SubWorldSet.GetGameVersion());
+	if (nItem <= 0)
+	{
+		Lua_PushNumber(L, 0);
+		return 1;
+	}
+	if (g_NpcDeathContext && nNpcIdx == g_NpcDeathContext->NpcIndex)
+	{
+		if (g_NpcDeathContext->Items.size() >= 64)
+		{
+			ItemSet.Remove(nItem);
+			Lua_PushNumber(L, 0);
+			return 1;
+		}
+		g_NpcDeathContext->Items.push_back(nItem);
+		Lua_PushNumber(L, 1);
+		return 1;
+	}
+	if (Npc[nNpcIdx].DropScriptItem(nItem, nPlayerIdx > 0 ? nPlayerIdx : -1) <= 0)
+	{
+		ItemSet.Remove(nItem);
+		Lua_PushNumber(L, 0);
+		return 1;
+	}
+	Lua_PushNumber(L, 1);
+	return 1;
+}
 #endif
 
 TLua_Funcs GameScriptFuns[] = 
@@ -8954,6 +9182,16 @@ TLua_Funcs GameScriptFuns[] =
 	{"SetRank",			LuaSetRank},//SetRank(id)
 	{"SetPropState",	LuaSetObjPropState},//SetPropState( hide = 1) hide obj
 	{"GetServerName",	LuaGetServerName},
+	{"GetGlobalValue",	LuaGetGlobalValue},
+	{"SetGlobalValue",	LuaSetGlobalValue},
+	{"SetNpcName",		LuaSetNpcName},
+	{"GetNpcID",		LuaGetNpcID},
+	{"LockCamp",		LuaLockCamp},
+	{"DelHandItem",		LuaDelHandItem},
+	{"IsPlayerInsideWeapon", LuaIsPlayerInsideWeapon},
+	{"StopUsePills",	LuaStopUsePills},
+	{"KillNpcByIdx",	LuaKillNpcByIdx},
+	{"DropGroundItem",	LuaDropGroundItem},
 	
 	
 	//------------------Station Script ---------------
@@ -9056,6 +9294,16 @@ TLua_Funcs WorldScriptFuns[] =// 非指对玩家的脚本指令集
 	{"Msg2IP",			LuaMsgToIP}, //Msg2IP(IP, ID, StrInfo)	
 	{"SubWorldID2Idx",	LuaSubWorldIDToIndex}, //SubWorldID2Idx
 	{"GetServerName",	LuaGetServerName},
+	{"GetGlobalValue",	LuaGetGlobalValue},
+	{"SetGlobalValue",	LuaSetGlobalValue},
+	{"SetNpcName",		LuaSetNpcName},
+	{"GetNpcID",		LuaGetNpcID},
+	{"LockCamp",		LuaLockCamp},
+	{"DelHandItem",		LuaDelHandItem},
+	{"IsPlayerInsideWeapon", LuaIsPlayerInsideWeapon},
+	{"StopUsePills",	LuaStopUsePills},
+	{"KillNpcByIdx",	LuaKillNpcByIdx},
+	{"DropGroundItem",	LuaDropGroundItem},
 	{"KickOutPlayer",	LuaKickOutPlayer},
 	{"KickOutAccount",	LuaKickOutAccount},
 #endif

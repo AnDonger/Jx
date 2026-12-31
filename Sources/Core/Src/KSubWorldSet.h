@@ -35,7 +35,28 @@ public:
 	void	Close();
 // Server上才有的几个方法
 #ifdef _SERVER
+	struct WANXIAN_SCHEDULE_SLOT
+	{
+		int nElement;		// 0=Tu, 1=Shui, 2=Huo, 3=Feng, 4=Huan
+		int nWeekdayMask;	// bitmask bits 1..7 (1=Mon .. 7=Sun)
+		int nStartMinute;	// 0..1439
+		int nLastReviewStamp;
+		int nLastOpenStamp;
+	};
+	enum { MAX_WANXIAN_SCHEDULE_SLOTS = 64 };
+	WANXIAN_SCHEDULE_SLOT m_WanXianSlots[MAX_WANXIAN_SCHEDULE_SLOTS];
+	int		m_nWanXianSlotCount;
+	BOOL	m_bWanXianEnabled;
+	int		m_nWanXianLeadMinutes;
+	int		m_nWanXianPrepMinutes;
+	int		m_nWanXianFightMinutes;
+	int		m_nWanXianHuanStartIndex;
+	DWORD	m_dwLastWanXianCheckTick;
+	int		m_nLastWanXianMinuteKey;
 	void	GetRevivalPosFromId(DWORD dwSubWorldId, int nRevivalId, POINT* pPos);
+	void	LoadWanXianSchedule();
+	void	ActivateWanXianSchedule();
+	int		TriggerWanXianScheduleAt(int nWeekDay1To7, int nHour, int nMinute, int nDateYmd);
 #endif
 // Client上才有的几个方法
 #ifndef _SERVER

@@ -154,6 +154,7 @@ private:
 	PLAYER_REVIVAL_POS		m_sDeathRevivalPos;	// 死亡重生点（默认为登入重生点，不存盘）
 	PLAYER_TOWNPORTAL_POS	m_sPortalPos;		// 传送门位置
 	BOOL			m_bUseReviveIdWhenLogin;
+	BOOL			m_bCampLocked;
 	int				m_nExtPoint;				// 活动点数
 	int				m_nChangeExtPoint;			// 变动的点数
 #endif
@@ -382,6 +383,8 @@ public:
 	void			CompoundMessage(const char* pszMessage);
 	BOOL			UseSkillBook(int nItem);
 	void			CloseStoreBox();
+	void			SetCampLocked(BOOL bLocked) { m_bCampLocked = bLocked; }
+	BOOL			IsCampLocked() const { return m_bCampLocked; }
 #endif
 	void			SetFirstDamage();
 	void			SetBaseAttackRating();

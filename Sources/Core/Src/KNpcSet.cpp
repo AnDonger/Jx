@@ -1315,6 +1315,33 @@ void	KInstantSpecial::PlaySound(int nNo)
 
 
 #ifdef _SERVER
+void KNpcSet::BroadcastSync(int nIdx)
+{
+	if (!g_pServer || nIdx <= 0 || nIdx >= MAX_NPC || !Npc[nIdx].m_dwID)
+		return;
+	int nSubWorld = Npc[nIdx].m_SubWorldIndex;
+	int nRegion = Npc[nIdx].m_RegionIndex;
+	if (nSubWorld < 0 || nSubWorld >= MAX_SUBWORLD || nRegion < 0 || nRegion >= SubWorld[nSubWorld].m_nTotalRegion)
+		return;
+	for (int i = -1; i < 8; i++)
+	{
+		int nCurRegion = i < 0 ? nRegion : SubWorld[nSubWorld].m_Region[nRegion].m_nConnectRegion[i];
+		if (nCurRegion < 0 || nCurRegion >= SubWorld[nSubWorld].m_nTotalRegion)
+			continue;
+		KIndexNode* pNode = (KIndexNode*)SubWorld[nSubWorld].m_Region[nCurRegion].m_PlayerList.GetHead();
+		while (pNode)
+		{
+			int nPlayer = pNode->m_nIndex;
+			pNode = (KIndexNode*)pNode->GetNext();
+			if (nPlayer > 0 && nPlayer < MAX_PLAYER && Player[nPlayer].m_nIndex > 0 &&
+				Player[nPlayer].m_nNetConnectIdx >= 0 && Player[nPlayer].m_bFinishLoading)
+			{
+				Npc[nIdx].SendSyncData(Player[nPlayer].m_nNetConnectIdx);
+			}
+		}
+	}
+}
+
 void KNpcSet::BroadcastRemove(int nIdx, int nExceptClient)
 {
 	if (!g_pServer || nIdx <= 0 || nIdx >= MAX_NPC || !Npc[nIdx].m_dwID)

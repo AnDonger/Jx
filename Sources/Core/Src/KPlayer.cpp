@@ -197,6 +197,7 @@ void	KPlayer::Release()
 	m_dwStoreBoxNpcID = 0;
 	m_dwStoreBoxScriptID = 0;
 	m_bUseReviveIdWhenLogin = 0;
+	m_bCampLocked = FALSE;
 	m_nWeightMax = 0;
 	m_nRebirthCount = 0;
 	m_btPortrait = 0;
@@ -1570,6 +1571,12 @@ void KPlayer::UpdatePKCampForLevel(BOOL bSync)
 // Seven current-client camps; legacy BOOL PK requests retain their own entry.
 void KPlayer::ChangePKCamp(BYTE Camp)
 {
+	if (m_bCampLocked)
+	{
+		if (m_nNetConnectIdx >= 0)
+			KPlayerChat::SendSystemInfo(1, m_nPlayerIndex, MESSAGE_SYSTEM_ANNOUCE_HEAD, "当前活动已锁定阵营，无法切换。", strlen("当前活动已锁定阵营，无法切换。"));
+		return;
+	}
 	if (m_nIndex <= 0 || m_nIndex >= MAX_NPC || !m_bFinishLoading || m_bExchangeServer ||
 		!((Camp >= 1 && Camp <= 4) || (Camp >= camp_pk_closed && Camp <= camp_war)))
 		return;
@@ -1773,6 +1780,8 @@ void KPlayer::SendCharacterDetails(const char* pszName)
 
 void	KPlayer::SetPK(BYTE* pProtocol)
 {
+	if (m_bCampLocked)
+		return;
 	if (m_nIndex <= 0 || m_nIndex >= MAX_NPC || Npc[m_nIndex].m_Level < PK_CAMP_MIN_LEVEL)
 		return;
 	PLAYER_SET_PK	*pPK = (PLAYER_SET_PK*)pProtocol;
@@ -4775,6 +4784,30 @@ void KPlayer::Revive(int nType)
 	if (nType == REMOTE_REVIVE_TYPE)
 	{
 		GetDeathRevivalPos(&nSubWorldID, &nMpsX, &nMpsY);
+		int nCurMapId = (Npc.m_SubWorldIndex >= 0 && Npc.m_SubWorldIndex < MAX_SUBWORLD) ?
+			SubWorld[Npc.m_SubWorldIndex].m_SubWorldID : 0;
+		int nActivityCity = 0;
+		int nFallbackX = 0, nFallbackY = 0;
+		switch (nCurMapId)
+		{
+		case 67: nActivityCity = 2; nFallbackX = 1650 * 32; nFallbackY = 3159 * 32; break;
+		case 68: nActivityCity = 4; nFallbackX = 1548 * 32; nFallbackY = 3232 * 32; break;
+		case 69: nActivityCity = 3; nFallbackX = 1709 * 32; nFallbackY = 3105 * 32; break;
+		case 70: nActivityCity = 1; nFallbackX = 1510 * 32; nFallbackY = 3290 * 32; break;
+		case 80:
+		case 81:
+		case 82:
+		case 83: nActivityCity = 20; nFallbackX = 1448 * 32; nFallbackY = 3086 * 32; break;
+		default: break;
+		}
+		if (nActivityCity > 0)
+		{
+			nSubWorldID = nActivityCity;
+			POINT Pos = { nFallbackX, nFallbackY };
+			g_SubWorldSet.GetRevivalPosFromId(nActivityCity, 1, &Pos);
+			nMpsX = Pos.x;
+			nMpsY = Pos.y;
+		}
 		int nWorld = g_SubWorldSet.SearchWorld(nSubWorldID);
 		int nRegion = -1, nMapX, nMapY, nOffX, nOffY;
 		if (nWorld >= 0 && nMpsX > 0 && nMpsY > 0)
@@ -4942,7 +4975,13 @@ void	KPlayer::LaunchPlayer()
 BOOL	KPlayer::ExecuteScript(char * ScriptFileName, char * szFunName, int nParam)
 {
 	if (!ScriptFileName || !ScriptFileName[0] || !szFunName  || !szFunName[0]) return FALSE;
-	return ExecuteScript(g_FileName2Id(ScriptFileName), szFunName, nParam);	
+	char szLower[MAX_PATH];
+	g_StrCpyLen(szLower, ScriptFileName, sizeof(szLower));
+	g_StrLower(szLower);
+	DWORD dwScriptId = g_FileName2Id(szLower);
+	if (!g_GetScript(dwScriptId))
+		ReLoadScript(szLower);
+	return ExecuteScript(dwScriptId, szFunName, nParam);	
 }
 #define MAX_TRYEXECUTESCRIPT_COUNT 5
 // 在执行完整回调之前检查它引用的接口，避免先扣材料、随后才因缺失接口中断。
@@ -5163,7 +5202,12 @@ BOOL	KPlayer::ExecuteScript(DWORD dwScriptId, char * szFunName, char *  szParams
 BOOL	KPlayer::ExecuteScript(char * ScriptFileName, char * szFunName, char *  szParams)
 {
 	if (!ScriptFileName || !ScriptFileName[0] || !szFunName  || !szFunName[0]) return FALSE;
-	DWORD dwScriptId = g_FileName2Id(ScriptFileName);
+	char szLower[MAX_PATH];
+	g_StrCpyLen(szLower, ScriptFileName, sizeof(szLower));
+	g_StrLower(szLower);
+	DWORD dwScriptId = g_FileName2Id(szLower);
+	if (!g_GetScript(dwScriptId))
+		ReLoadScript(szLower);
 	return ExecuteScript(dwScriptId, szFunName, szParams);
 }
 

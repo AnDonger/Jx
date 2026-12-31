@@ -205,6 +205,7 @@ public:
 	void SetSummonAttackMode(int nOwner, BOOL bActive);
 	int FindSummonEnemy(int nSummon);
 	BOOL SyncNpc(DWORD dwID, int nPlayerIdx);
+	void BroadcastSync(int nIndex);
 	void BroadcastRemove(int nIndex, int nExceptClient = -1);
 #endif
 private:

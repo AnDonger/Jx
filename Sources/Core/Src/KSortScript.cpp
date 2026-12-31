@@ -231,6 +231,7 @@ static BOOL IsItemTransactionFunction(const std::string& Function)
 		"IsSkillActived", "IsExistBuff", "HaveIBBuff", "GetIBBuffLeftTimes",
 		"AddBuff", "AddIBBuff", "CanAddIBBuff", "AddStateBuff", "RemoveStateBuff", "RemoveBuff",
 		"GetWorldPos", "GetFightState", "GetCamp", "GetPK", "GetUseItemInfo", "ConsumeUseItem", "TeleportWithItem",
+		"GetTimerId", "SetTimer", "StopTimer", "AddNpc", "DelNpc", "SetNpcName", "GetNpcID", "TopMessage",
 		"GetPetType", "GetPetHonor", "GetPetColor", "GetPetName", "IsPetReleased",
 		"GenPet", "DelPet", "SetPetType", "SetPetHonor", "ReleasePet",
 		"IsPetPromote", "GetPetTalent", "GetPetLevel", "IsPetAttrFull", "GetImmortalPetInfo", "SetImmortalPetInfo",
@@ -292,6 +293,8 @@ BOOL g_IsNpcDeathScriptFunctionAllowed(const char* pszFunction)
 		"GetBit", "SetBit", "GetByte", "SetByte",
 		"GetName", "GetLevel", "GetSeries", "GetPlayerType", "GetWorldPos", "GetPos", "GetPK", "GetMorphType",
 		"HaveNormalItem", "HaveEquippedItem", "GetEquippedItemInfo", "IsExistItem", "AddNormalItem", "AddNormalItemPile", "AddEventItem", "DelNormalItem", "AddOwnExp",
+		"DropGroundItem", "AddNpc", "DelNpc", "SetNpcName", "SetNpcScript", "GetNpcID", "GetGlobalValue", "SetGlobalValue", "AddGlobalCountNews", "Msg2SubWorld",
+		"random", "floor", "ceil", "min", "max", "abs", "mod", "getn",
 		"Msg2Player", "WriteLog", "TaskNote", "TopMessage", "ScrollMessage", "SystemTime"
 	};
 	for (int i = 0; i < sizeof(Names) / sizeof(Names[0]); i++)

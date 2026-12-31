@@ -11,7 +11,13 @@ BOOL KMission::Activate()
 BOOL	KMission::ExecuteScript(char * ScriptFileName, char * szFunName, int nParam)
 {
 	if (!ScriptFileName || !ScriptFileName[0] || !szFunName  || !szFunName[0]) return FALSE;
-	return ExecuteScript(g_FileName2Id(ScriptFileName), szFunName, nParam);	
+	char szLower[MAX_PATH];
+	g_StrCpyLen(szLower, ScriptFileName, sizeof(szLower));
+	g_StrLower(szLower);
+	DWORD dwScriptId = g_FileName2Id(szLower);
+	if (!g_GetScript(dwScriptId))
+		ReLoadScript(szLower);
+	return ExecuteScript(dwScriptId, szFunName, nParam);	
 }
 
 BOOL	KMission::ExecuteScript(DWORD dwScriptId,  char * szFunName, int nParam)
@@ -23,6 +29,8 @@ BOOL	KMission::ExecuteScript(DWORD dwScriptId,  char * szFunName, int nParam)
 		{
 			KSubWorld * pSubWorld = (KSubWorld*)GetOwner();
 			
+			Lua_PushNumber(pScript->m_LuaState, 0);
+			pScript->SetGlobalName(SCRIPT_PLAYERINDEX);
 			if (pSubWorld)
 			{
 				Lua_PushNumber(pScript->m_LuaState, pSubWorld->m_nIndex);

@@ -378,6 +378,7 @@ BOOL	InitTaskSetting()
 	{
 		g_DebugLog("[error]Can Not Open %s", TASK_MISSION_SETTING_TABFILE);
 	}
+	g_SubWorldSet.LoadWanXianSchedule();
 	
 #endif
 #ifndef _SERVER
